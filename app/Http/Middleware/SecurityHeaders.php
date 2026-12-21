@@ -39,6 +39,21 @@ class SecurityHeaders
             ["'nonce-{$nonce}'"],
         );
 
+        // Vite serves development modules from its own origin (the local
+        // Windows setup currently resolves localhost to IPv6 loopback).
+        // Permit only the local HMR server, and only while Laravel is local
+        // and the Vite hot file exists. Production CSP stays unchanged.
+        if (app()->environment('local') && is_file(public_path('hot'))) {
+            $viteHosts = ['http://[::1]:5173', 'http://localhost:5173', 'http://127.0.0.1:5173'];
+            $cspConfig['script_src'] = array_merge($cspConfig['script_src'] ?? [], $viteHosts);
+            $cspConfig['style_src'] = array_merge($cspConfig['style_src'] ?? [], $viteHosts);
+            $cspConfig['connect_src'] = array_merge(
+                $cspConfig['connect_src'] ?? [],
+                $viteHosts,
+                ['ws://[::1]:5173', 'ws://localhost:5173', 'ws://127.0.0.1:5173'],
+            );
+        }
+
         $csp = collect($cspConfig)
             ->map(fn (array $values, string $directive) => str_replace('_', '-', $directive).' '.implode(' ', $values))
             ->implode('; ');

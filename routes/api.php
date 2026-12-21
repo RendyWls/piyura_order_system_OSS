@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\DeliveryController;
 use App\Http\Controllers\Api\DraftController;
 use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\FinanceController;
 use App\Http\Controllers\Api\GoogleSheetsController;
 use App\Http\Controllers\Api\ImportController;
 use App\Http\Controllers\Api\InventoryController;
@@ -110,6 +111,9 @@ Route::middleware(['auth:sanctum', 'tenant', 'tenant.active', 'throttle:api'])->
         Route::apiResource('suppliers', SupplierController::class);
         Route::apiResource('customers', CustomerController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('expenses', ExpenseController::class)->except(['show']);
+        Route::post('/finance/expenses', [FinanceController::class, 'storeExpense']);
+        Route::get('/finance/report', [FinanceController::class, 'report']);
+        Route::get('/finance/print', [FinanceController::class, 'print']);
     });
 
     Route::apiResource('categories', CategoryController::class);

@@ -1,0 +1,24 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToTenant;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Investor extends Model
+{
+    use BelongsToTenant;
+
+    protected $fillable = ['tenant_id', 'name'];
+
+    public function contributions(): HasMany
+    {
+        return $this->hasMany(CapitalContribution::class);
+    }
+
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(Expense::class);
+    }
+}

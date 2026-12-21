@@ -7,6 +7,7 @@ import {
     Package,
     Settings,
     Users,
+    Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { APP_FRAME_CLASS } from '@/lib/layout';
@@ -30,6 +31,7 @@ const tabs: TabConfig[] = [
     { path: '/orders', label: 'Pesanan', roles: ['owner', 'staff'], icon: ClipboardList, primary: true },
     { path: '/catalog', label: 'Katalog', roles: ['owner'], icon: Package },
     { path: '/reports', label: 'Laporan', roles: ['owner'], icon: BarChart3, end: true },
+    { path: '/finance', label: 'Keuangan', roles: ['owner'], icon: Wallet },
     { path: '/reports/orders', label: 'Laporan Detail Pesanan', roles: ['owner'], icon: FileSpreadsheet, mobileHidden: true },
     { path: '/users', label: 'Pengguna', roles: ['owner'], icon: Users },
     { path: '/settings', label: 'Pengaturan', roles: ['owner'], icon: Settings },
