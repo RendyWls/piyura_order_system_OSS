@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -26,8 +26,8 @@ import { IosPageHeader } from '@/components/ios/IosPageHeader';
 import { Page } from '@/components/Page';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { DeltaChip, MONTH_LABELS, percentShare, ProductRankingList, StaffRankingList, StatusBreakdownList, TaxMonthsList } from '@/pages/reports/ReportMobileRows';
-import { ExpensesPanel } from '@/pages/reports/ExpensesPanel';
 import { BukuBonPanel } from '@/pages/reports/BukuBonPanel';
+import OrderDetailReport from '@/pages/reports/OrderDetailReport';
 import type { ProductSort, ProductSortKey } from '@/pages/reports/ReportMobileRows';
 
 const ProfitTrendChart = lazy(() => import('@/pages/reports/ProfitTrendChart').then((m) => ({ default: m.ProfitTrendChart })));
@@ -77,6 +77,7 @@ function nonzeroStatusCounts(byStatus: Record<string, number>) {
 
 export default function ReportsDashboard() {
     const { api } = useApi();
+    const [searchParams, setSearchParams] = useSearchParams();
     const [loading, setLoading] = useState(true);
     const [printing, setPrinting] = useState(false);
     const [daily, setDaily] = useState<DailyReport>({ total_orders: 0, total_revenue: 0 });
@@ -98,9 +99,16 @@ export default function ReportsDashboard() {
     const [staffReport, setStaffReport] = useState<StaffReport | null>(null);
     const [productReport, setProductReport] = useState<ProductReport | null>(null);
     const [productSort, setProductSort] = useState<ProductSort>({ key: 'net_qty', dir: 'desc' });
-    const [activeTab, setActiveTab] = useState('daily');
-    const [expenseDate, setExpenseDate] = useState(todayISO());
+    const [activeTab, setActiveTab] = useState(() => searchParams.get('tab') === 'detail' ? 'detail' : 'daily');
     const isDesktop = useMediaQuery('(min-width: 1024px)');
+
+    function changeTab(value: string) {
+        setActiveTab(value);
+        const next = new URLSearchParams(searchParams);
+        if (value === 'detail') next.set('tab', value);
+        else next.delete('tab');
+        setSearchParams(next, { replace: true });
+    }
 
     const staffSelectItems = useMemo(
         () => [
@@ -308,14 +316,10 @@ export default function ReportsDashboard() {
 
     return (
         <Page>
-            <IosPageHeader
+            {activeTab !== 'detail' ? <IosPageHeader
                 title="Laporan"
                 description="Ringkasan bisnis dan performa penjualan"
-                action={
-                    <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="secondary" nativeButton={false} render={<Link to="/reports/orders" />}>
-                            Detail Pesanan
-                        </Button>
+                action={activeTab !== 'detail' ? <div className="flex flex-wrap gap-2">
                         <Button size="sm" onClick={() => printReport(false)} disabled={printing}>
                             {printing ? <Spinner data-icon="inline-start" /> : null}
                             Cetak
@@ -324,18 +328,17 @@ export default function ReportsDashboard() {
                             {printing ? <Spinner data-icon="inline-start" /> : null}
                             Unduh PDF
                         </Button>
-                    </div>
-                }
-            />
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col gap-4">
+                    </div> : null}
+            /> : null}
+        <Tabs value={activeTab} onValueChange={changeTab} className="flex flex-col gap-4">
             <TabsList variant="segment">
                 <TabsTrigger value="daily">Harian</TabsTrigger>
-                <TabsTrigger value="pengeluaran">Pengeluaran</TabsTrigger>
                 <TabsTrigger value="bon">Buku Bon</TabsTrigger>
                 <TabsTrigger value="staff">Staff</TabsTrigger>
                 <TabsTrigger value="product">Produk</TabsTrigger>
                 <TabsTrigger value="status">Status</TabsTrigger>
                 <TabsTrigger value="pajak">Pajak</TabsTrigger>
+                <TabsTrigger value="detail">Detail Pesanan</TabsTrigger>
             </TabsList>
 
             <TabsContent value="daily" className="flex flex-col gap-4">
@@ -489,21 +492,6 @@ export default function ReportsDashboard() {
                         ) : null}
                     </CardContent>
                 </Card>
-            </TabsContent>
-
-            <TabsContent value="pengeluaran" className="flex flex-col gap-4">
-                <FieldGroup>
-                    <Field>
-                        <FieldLabel>Tanggal</FieldLabel>
-                        <Input
-                            type="date"
-                            value={expenseDate}
-                            max={todayISO()}
-                            onChange={(e) => setExpenseDate(e.target.value)}
-                        />
-                    </Field>
-                </FieldGroup>
-                <ExpensesPanel date={expenseDate} onSaved={reloadDaily} />
             </TabsContent>
 
             <TabsContent value="bon" className="flex flex-col gap-4">
@@ -1006,6 +994,9 @@ export default function ReportsDashboard() {
                         )}
                     </Card>
                 ) : null}
+            </TabsContent>
+            <TabsContent value="detail" className="flex flex-col gap-4">
+                <OrderDetailReport />
             </TabsContent>
         </Tabs>
         </Page>

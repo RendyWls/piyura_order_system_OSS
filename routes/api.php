@@ -112,6 +112,8 @@ Route::middleware(['auth:sanctum', 'tenant', 'tenant.active', 'throttle:api'])->
         Route::apiResource('customers', CustomerController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('expenses', ExpenseController::class)->except(['show']);
         Route::post('/finance/expenses', [FinanceController::class, 'storeExpense']);
+        Route::patch('/finance/expenses/{financeExpense}', [FinanceController::class, 'updateExpense']);
+        Route::delete('/finance/expenses/{financeExpense}', [FinanceController::class, 'destroyExpense']);
         Route::get('/finance/report', [FinanceController::class, 'report']);
         Route::get('/finance/print', [FinanceController::class, 'print']);
     });

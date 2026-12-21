@@ -32,6 +32,33 @@ class FinanceController extends Controller
         return response()->json($expense, 201);
     }
 
+    public function updateExpense(Request $request, FinanceExpense $financeExpense): JsonResponse
+    {
+        $data = $request->validate([
+            'expense_date' => 'sometimes|required|date|before_or_equal:today',
+            'amount' => 'sometimes|required|numeric|gt:0',
+            'category' => ['sometimes', 'required', 'string', 'in:bahan_baku,kemasan,transport,operasional,gaji,lain_lain'],
+            'note' => 'nullable|string|max:255',
+            'funding_type' => 'sometimes|required|in:cash,capital',
+            'source_name' => 'nullable|string|max:120',
+        ]);
+        $fundingType = $data['funding_type'] ?? $financeExpense->funding_type;
+        $sourceName = $data['source_name'] ?? $financeExpense->source_name;
+        if ($fundingType === 'capital' && ! trim((string) $sourceName)) {
+            return response()->json(['message' => 'Isi nama sumber modal.'], 422);
+        }
+        $data['source_name'] = $fundingType === 'capital' ? trim((string) $sourceName) : null;
+        $data['funding_type'] = $fundingType;
+        $financeExpense->update($data);
+        return response()->json($financeExpense->fresh());
+    }
+
+    public function destroyExpense(FinanceExpense $financeExpense): JsonResponse
+    {
+        $financeExpense->delete();
+        return response()->json(['message' => 'Pengeluaran keuangan berhasil dihapus.']);
+    }
+
     public function report(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -86,9 +113,13 @@ class FinanceController extends Controller
         }
 
         $expenses = FinanceExpense::query()
-            ->whereBetween('expense_date', [$from, $to])
+            ->whereDate('expense_date', '>=', $from)
+            ->whereDate('expense_date', '<=', $to)
             ->orderBy('expense_date')->orderBy('id')->get();
-        $legacyExpenses = Expense::query()->whereBetween('expense_date', [$from, $to])->orderBy('expense_date')->orderBy('id')->get();
+        $legacyExpenses = Expense::query()
+            ->whereDate('expense_date', '>=', $from)
+            ->whereDate('expense_date', '<=', $to)
+            ->orderBy('expense_date')->orderBy('id')->get();
         $cashExpenses = (float) $legacyExpenses->sum('amount') + (float) $expenses->filter(fn ($expense) => $expense->funding_type !== 'capital')->sum('amount');
         $capitalBySource = $expenses->where('funding_type', 'capital')->groupBy(fn ($expense) => trim((string) $expense->source_name))
             ->map(fn ($rows) => (float) $rows->sum('amount'));
@@ -104,6 +135,11 @@ class FinanceController extends Controller
         ])->values();
 
         $expenseRows = $legacyExpenses->map(fn ($expense) => [
+            'id' => $expense->id,
+            'editable' => true,
+            'kind' => 'legacy',
+            'funding_type' => 'cash',
+            'source_name' => null,
             'date' => $expense->expense_date->toDateString(),
             'category' => $expense->category->label(),
             'note' => $expense->note,
@@ -111,6 +147,11 @@ class FinanceController extends Controller
             'source' => 'Pengeluaran lama · kas',
             'capital_return' => false,
         ])->concat($expenses->map(fn ($expense) => [
+            'id' => $expense->id,
+            'editable' => true,
+            'kind' => 'finance',
+            'funding_type' => $expense->funding_type,
+            'source_name' => $expense->source_name,
             'date' => $expense->expense_date->toDateString(),
             'category' => $expense->category->label(),
             'note' => $expense->note,

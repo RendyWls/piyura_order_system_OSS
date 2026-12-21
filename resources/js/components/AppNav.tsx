@@ -2,7 +2,6 @@ import { NavLink } from 'react-router-dom';
 import {
     BarChart3,
     ClipboardList,
-    FileSpreadsheet,
     LogOut,
     Package,
     Settings,
@@ -32,7 +31,6 @@ const tabs: TabConfig[] = [
     { path: '/catalog', label: 'Katalog', roles: ['owner'], icon: Package },
     { path: '/reports', label: 'Laporan', roles: ['owner'], icon: BarChart3, end: true },
     { path: '/finance', label: 'Keuangan', roles: ['owner'], icon: Wallet },
-    { path: '/reports/orders', label: 'Laporan Detail Pesanan', roles: ['owner'], icon: FileSpreadsheet, mobileHidden: true },
     { path: '/users', label: 'Pengguna', roles: ['owner'], icon: Users },
     { path: '/settings', label: 'Pengaturan', roles: ['owner'], icon: Settings },
 ];
