@@ -82,6 +82,8 @@ Route::middleware(['auth:sanctum', 'tenant', 'tenant.active', 'throttle:api'])->
             Route::get('/staff', [ReportController::class, 'staff']);
             Route::get('/product', [ReportController::class, 'product']);
             Route::get('/status', [ReportController::class, 'status']);
+            Route::get('/orders', [ReportController::class, 'orders']);
+            Route::get('/orders/export', [ReportController::class, 'exportOrders']);
             Route::get('/tax', [ReportController::class, 'tax']);
             Route::get('/efaktur', [ReportController::class, 'efaktur']);
             Route::get('/print', [ReportController::class, 'print']);

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\OrderStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Tenant;
 use App\Models\User;
@@ -12,6 +14,7 @@ use App\Support\AppTime;
 use App\Support\EfacturCsv;
 use App\Support\TenantSettings;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -110,6 +113,199 @@ class ReportController extends Controller
         return response()->json($this->reportService->byStatus($request->from, $request->to));
     }
 
+    public function orders(Request $request): JsonResponse
+    {
+        $validated = $this->validateOrderDetailFilters($request);
+        $this->validateRangeCap($request);
+
+        $baseQuery = $this->buildOrderDetailQuery($request, $validated);
+
+        $summaryOrdersQuery = (clone $baseQuery);
+        $totalOrders = (clone $summaryOrdersQuery)->count();
+        $totalRevenue = (float) (clone $summaryOrdersQuery)->sum('grand_total');
+        $totalPaid = (float) (clone $summaryOrdersQuery)->sum('total_paid');
+
+        $orderIdsSubquery = (clone $summaryOrdersQuery)->select('orders.id');
+        $itemsQuery = OrderItem::query()->whereIn('order_id', $orderIdsSubquery);
+        if (! empty($validated['product_id'])) {
+            $itemsQuery->where('product_id', (int) $validated['product_id']);
+        }
+        $totalItems = (int) $itemsQuery->sum('quantity');
+
+        $perPage = (int) ($validated['per_page'] ?? 15);
+        $orders = $baseQuery
+            ->with([
+                'items' => fn ($q) => $q->orderBy('id'),
+                'items.product:id,nama,sku',
+                'items.productUnit:id,product_id,satuan',
+                'user:id,name',
+            ])
+            ->orderByDesc('order_date')
+            ->orderByDesc('id')
+            ->paginate($perPage);
+
+        return response()->json([
+            'summary' => [
+                'total_orders' => $totalOrders,
+                'total_items' => $totalItems,
+                'total_revenue' => round($totalRevenue, 2),
+                'total_paid' => round($totalPaid, 2),
+            ],
+            'data' => $orders->items(),
+            'current_page' => $orders->currentPage(),
+            'last_page' => $orders->lastPage(),
+            'per_page' => $orders->perPage(),
+            'total' => $orders->total(),
+        ]);
+    }
+
+    public function exportOrders(Request $request): Response
+    {
+        return $this->renderOrdersPdf($request, true);
+    }
+
+    private function renderOrdersPdf(Request $request, bool $download): Response
+    {
+        $validated = $this->validateOrderDetailFilters($request);
+        $this->validateRangeCap($request);
+
+        $from = $validated['from'] ?? null;
+        $to = $validated['to'] ?? null;
+        $tenant = Tenant::find((int) app('currentTenantId'));
+
+        $baseQuery = $this->buildOrderDetailQuery($request, $validated);
+        $totalOrders = (clone $baseQuery)->count();
+        $totalRevenue = (float) (clone $baseQuery)->sum('grand_total');
+        $totalPaid = (float) (clone $baseQuery)->sum('total_paid');
+
+        $orderIdsSubquery = (clone $baseQuery)->select('orders.id');
+        $itemsQuery = OrderItem::query()->whereIn('order_id', $orderIdsSubquery);
+        if (! empty($validated['product_id'])) {
+            $itemsQuery->where('product_id', (int) $validated['product_id']);
+        }
+        $totalItems = (int) $itemsQuery->sum('quantity');
+
+        $orders = (clone $baseQuery)
+            ->with([
+                'items' => fn ($q) => $q->orderBy('id'),
+                'items.product:id,nama,sku',
+                'items.productUnit:id,product_id,satuan',
+                'user:id,name',
+            ])
+            ->orderByDesc('order_date')
+            ->orderByDesc('id')
+            ->get();
+
+        $statusLabels = [
+            'draft' => 'Draft',
+            'pending' => 'Menunggu',
+            'diproses' => 'Diproses',
+            'dikirim' => 'Dikirim',
+            'selesai' => 'Selesai',
+            'cancelled' => 'Batal',
+        ];
+
+        $data = [
+            'type' => 'orders',
+            'title' => 'Laporan Detail Pesanan',
+            'from' => $from,
+            'to' => $to,
+            'searchTerm' => ! empty($validated['search']) ? trim((string) $validated['search']) : null,
+            'statusFilterLabel' => ! empty($validated['status']) ? ($statusLabels[$validated['status']] ?? $validated['status']) : null,
+            'productName' => ! empty($validated['product_id']) ? (Product::find((int) $validated['product_id'])?->nama ?? 'Unknown') : null,
+            'orders' => $orders,
+            'ordersSummary' => [
+                'total_orders' => $totalOrders,
+                'total_items' => $totalItems,
+                'total_revenue' => round($totalRevenue, 2),
+                'total_paid' => round($totalPaid, 2),
+            ],
+            'printedAt' => AppTime::now(),
+            'tenant' => $tenant,
+            'logoDataUri' => $this->logoDataUri($tenant?->logo_path),
+            'showPlatformCredit' => config('branding.show_platform_credit_on_invoice'),
+            'platformName' => config('branding.platform_name'),
+            'appName' => config('branding.app_name'),
+        ];
+
+        $suffix = ($from && $to)
+            ? "{$from}_{$to}"
+            : ($from ? "from-{$from}" : ($to ? "until-{$to}" : AppTime::today()->toDateString()));
+        $filename = "laporan-detail-pesanan-{$suffix}.pdf";
+
+        $pdf = Pdf::loadView('pdf.report', $data)->setPaper('a4', 'landscape');
+
+        if ($download) {
+            return $pdf->download($filename);
+        }
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$filename.'"',
+        ]);
+    }
+
+    private function validateOrderDetailFilters(Request $request): array
+    {
+        return $request->validate([
+            'from' => 'nullable|date',
+            'to' => 'nullable|date'.($request->filled('from') ? '|after_or_equal:from' : ''),
+            'search' => 'nullable|string|max:100',
+            'status' => ['nullable', 'string', Rule::in(array_column(OrderStatus::cases(), 'value'))],
+            'payment_status' => 'nullable|string|in:unpaid,partial,paid,overpaid',
+            'product_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('products', 'id')->where(fn ($q) => $q->where('tenant_id', $request->user()->tenant_id)),
+            ],
+            'page' => 'sometimes|integer|min:1',
+            'per_page' => 'sometimes|integer|min:1|max:100',
+        ]);
+    }
+
+    private function buildOrderDetailQuery(Request $request, array $validated): Builder
+    {
+        $query = Order::query();
+
+        if (! empty($validated['from'])) {
+            $query->whereDate('order_date', '>=', $validated['from']);
+        }
+
+        if (! empty($validated['to'])) {
+            $query->whereDate('order_date', '<=', $validated['to']);
+        }
+
+        if (! empty($validated['status'])) {
+            $query->where('status', $validated['status']);
+        }
+
+        if (! empty($validated['payment_status'])) {
+            match ($validated['payment_status']) {
+                'unpaid' => $query->where('total_paid', '<=', 0),
+                'partial' => $query->where('total_paid', '>', 0)->whereColumn('total_paid', '<', 'grand_total'),
+                'paid' => $query->where('grand_total', '>', 0)->whereColumn('total_paid', '=', 'grand_total'),
+                'overpaid' => $query->whereColumn('total_paid', '>', 'grand_total'),
+                default => null,
+            };
+        }
+
+        if (! empty($validated['search'])) {
+            $search = addcslashes(mb_substr(trim((string) $validated['search']), 0, 100), '%_\\');
+            $query->where(function (Builder $q) use ($search): void {
+                $q->where('invoice_no', 'like', "%{$search}%")
+                    ->orWhere('customer_name', 'like', "%{$search}%")
+                    ->orWhere('customer_phone', 'like', "%{$search}%");
+            });
+        }
+
+        if (! empty($validated['product_id'])) {
+            $productId = (int) $validated['product_id'];
+            $query->whereHas('items', fn (Builder $q) => $q->where('product_id', $productId));
+        }
+
+        return $query;
+    }
+
     public function tax(Request $request): JsonResponse
     {
         $request->validate([
@@ -167,14 +363,17 @@ class ReportController extends Controller
     public function print(Request $request): Response
     {
         $request->validate([
-            'type' => 'required|in:daily,staff,product,status,tax',
-            'from' => 'required_unless:type,tax,status|required_with:to|date',
-            'to' => 'required_unless:type,tax,status|required_with:from|date|after_or_equal:from',
+            'type' => 'required|in:daily,staff,product,status,tax,orders',
+            'from' => 'required_unless:type,tax,status,orders|required_with:to|date',
+            'to' => 'required_unless:type,tax,status,orders|required_with:from|date|after_or_equal:from',
             'download' => 'boolean',
         ]);
         $this->validateRangeCap($request);
 
         $type = $request->type;
+        if ($type === 'orders') {
+            return $this->renderOrdersPdf($request, $request->boolean('download'));
+        }
         $from = $request->from;
         $to = $request->to;
         $tenant = Tenant::find((int) app('currentTenantId'));

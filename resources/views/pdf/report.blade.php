@@ -224,8 +224,10 @@
             <table class="meta-table">
                 <tr>
                     <td class="meta-label">Periode</td>
-                    @if (($type ?? null) === 'status' && empty($statusData['period']['from']) && empty($statusData['period']['to']))
+                    @if ((($type ?? null) === 'status' && empty($statusData['period']['from']) && empty($statusData['period']['to'])) || (($type ?? null) === 'orders' && empty($from) && empty($to)))
                         <td class="meta-value">Semua Waktu</td>
+                    @elseif (($type ?? null) === 'orders' && (empty($from) || empty($to)))
+                        <td class="meta-value">{{ ! empty($from) ? 'Sejak '.$formatDate($from) : 'Sampai '.$formatDate($to) }}</td>
                     @else
                         <td class="meta-value">{{ $formatDate($from ?? null) }} &ndash; {{ $formatDate($to ?? null) }}</td>
                     @endif
@@ -234,6 +236,18 @@
                     <td class="meta-label">Dicetak</td>
                     <td class="meta-value">{{ ($printedAt ?? now())->format('d M Y H:i') }}</td>
                 </tr>
+                @if (! empty($searchTerm))
+                    <tr>
+                        <td class="meta-label">Pencarian</td>
+                        <td class="meta-value">{{ $searchTerm }}</td>
+                    </tr>
+                @endif
+                @if (! empty($statusFilterLabel))
+                    <tr>
+                        <td class="meta-label">Status</td>
+                        <td class="meta-value">{{ $statusFilterLabel }}</td>
+                    </tr>
+                @endif
                 @if (! empty($staffName))
                     <tr>
                         <td class="meta-label">Staff</td>
@@ -709,6 +723,151 @@
         </table>
         <p class="tax-note">Catatan: rekap PPN keluaran saja (PPN masukan tidak termasuk). PPh masukan/kredit pajak dan PPh 21 di luar cakupan laporan ini.</p>
     </div>
+@endif
+
+@if (($type ?? null) === 'orders')
+    @php
+        $orderList = $orders ?? collect();
+        $orderSummary = $ordersSummary ?? ['total_orders' => 0, 'total_items' => 0, 'total_revenue' => 0, 'total_paid' => 0];
+        $paymentLabels = [
+            'unpaid' => 'Belum bayar',
+            'partial' => 'Sebagian',
+            'paid' => 'Lunas',
+            'overpaid' => 'Lebih bayar',
+        ];
+        $totalUnpaid = max(0, (float) ($orderSummary['total_revenue'] ?? 0) - (float) ($orderSummary['total_paid'] ?? 0));
+    @endphp
+
+    <p class="section-lead">Ringkasan</p>
+    <table class="layout-table">
+        <tr>
+            <td></td>
+            <td style="width: 40%;">
+                <table class="totals-table">
+                    <tr>
+                        <td>Total Pesanan</td>
+                        <td class="totals-value">{{ number_format((int) ($orderSummary['total_orders'] ?? 0), 0, ',', '.') }}</td>
+                    </tr>
+                    <tr>
+                        <td>Total Item Terjual</td>
+                        <td class="totals-value">{{ number_format((int) ($orderSummary['total_items'] ?? 0), 0, ',', '.') }}</td>
+                    </tr>
+                    <tr>
+                        <td>Total Omzet</td>
+                        <td class="totals-value">{{ $formatIdr($orderSummary['total_revenue'] ?? 0) }}</td>
+                    </tr>
+                    <tr>
+                        <td>Sudah Dibayar</td>
+                        <td class="totals-value">{{ $formatIdr($orderSummary['total_paid'] ?? 0) }}</td>
+                    </tr>
+                    <tr>
+                        <td>Sisa Belum Dibayar</td>
+                        <td class="totals-value">{{ $formatIdr($totalUnpaid) }}</td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+
+    <p class="section-lead">Rincian Pesanan</p>
+    <table class="invoice-table">
+        <thead>
+            <tr>
+                <th class="edge-left" style="width: 4%;">#</th>
+                <th style="width: 15%;">No. Invoice</th>
+                <th style="width: 18%;">Pemesan</th>
+                <th style="width: 39%;">Detail Item</th>
+                <th class="text-right" style="width: 13%;">Total Tagihan</th>
+                <th style="width: 11%;">Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (count($orderList) > 0)
+                @foreach ($orderList as $order)
+                    @php
+                        $statusVal = $order->status instanceof \App\Enums\OrderStatus ? $order->status->value : (string) $order->status;
+                        $paymentVal = $order->paymentStatus();
+                        $hasDiscount = (float) ($order->discount_total ?? 0) > 0;
+                        $remaining = max(0, (float) $order->grand_total - (float) $order->total_paid);
+                        $orderItems = $order->items ?? collect();
+                    @endphp
+                    <tr style="page-break-inside: avoid;">
+                        <td class="edge-left">{{ $loop->iteration }}</td>
+                        <td>
+                            <div class="item-name">{{ $order->invoice_no }}</div>
+                            <div class="cell-note">{{ $order->order_date ? \Illuminate\Support\Carbon::parse($order->order_date)->format('d M Y') : '-' }}</div>
+                        </td>
+                        <td>
+                            <div class="item-name">{{ $order->customer_name ?: '-' }}</div>
+                            @if ($order->customer_phone)
+                                <div class="cell-note">{{ $order->customer_phone }}</div>
+                            @endif
+                            @if ($order->customer_address)
+                                <div class="cell-note">{{ $order->customer_address }}</div>
+                            @endif
+                            @if ($order->notes)
+                                <div class="cell-note" style="font-style: italic;">{{ $order->notes }}</div>
+                            @endif
+                        </td>
+                        <td>
+                            @if (count($orderItems) > 0)
+                                <table class="layout-table" style="width: 100%;">
+                                    @foreach ($orderItems as $item)
+                                        @php
+                                            $variant = $item->satuan ?: ($item->productUnit?->satuan ?? '');
+                                            $lineDiscount = (float) ($item->discount_value ?? 0);
+                                        @endphp
+                                        <tr>
+                                            <td style="padding: 1px 6px 2px 0; font-size: 9.5px;">
+                                                <strong>{{ $item->product_name ?: ($item->product?->nama ?? '-') }}</strong>
+                                                <span class="cell-note">
+                                                    &times; {{ (int) $item->quantity }}{{ $variant ? ' '.$variant : '' }}
+                                                    @ {{ $formatIdr($item->price_snapshot ?? 0) }}
+                                                    @if ($lineDiscount > 0)
+                                                        (diskon {{ $item->discount_type === 'percent' ? rtrim(rtrim(number_format($lineDiscount, 2, '.', ''), '0'), '.').'%' : $formatIdr($lineDiscount) }})
+                                                    @endif
+                                                </span>
+                                            </td>
+                                            <td class="text-right" style="padding: 1px 0 2px 0; font-size: 9.5px; white-space: nowrap;">
+                                                {{ $formatIdr($item->subtotal ?? 0) }}
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </table>
+                            @else
+                                <span class="cell-note">-</span>
+                            @endif
+                        </td>
+                        <td class="text-right">
+                            <div class="cell-bold">{{ $formatIdr($order->grand_total) }}</div>
+                            @if ($hasDiscount)
+                                <div class="cell-note">Diskon {{ $formatIdr($order->discount_total) }}</div>
+                            @endif
+                            @if ($remaining > 0)
+                                <div class="cell-note">Sisa {{ $formatIdr($remaining) }}</div>
+                            @endif
+                        </td>
+                        <td>
+                            <div class="item-name">{{ $statusLabels[$statusVal] ?? $statusVal }}</div>
+                            <div class="cell-note">{{ $paymentLabels[$paymentVal] ?? $paymentVal }}</div>
+                        </td>
+                    </tr>
+                @endforeach
+            @else
+                <tr><td colspan="6" class="empty-cell">Tidak ada data pesanan pada filter ini</td></tr>
+            @endif
+        </tbody>
+        @if (count($orderList) > 0)
+            <tfoot>
+                <tr class="totals-total">
+                    <td class="edge-left" colspan="3">Total ({{ number_format((int) ($orderSummary['total_orders'] ?? 0), 0, ',', '.') }} pesanan)</td>
+                    <td class="text-right">{{ number_format((int) ($orderSummary['total_items'] ?? 0), 0, ',', '.') }} item terjual</td>
+                    <td class="text-right">{{ $formatIdr($orderSummary['total_revenue'] ?? 0) }}</td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        @endif
+    </table>
 @endif
 
 <div class="invoice-footer">

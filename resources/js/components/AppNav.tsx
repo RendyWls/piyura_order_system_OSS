@@ -2,6 +2,7 @@ import { NavLink } from 'react-router-dom';
 import {
     BarChart3,
     ClipboardList,
+    FileSpreadsheet,
     LogOut,
     Package,
     Settings,
@@ -21,12 +22,15 @@ type TabConfig = {
     roles: readonly ('owner' | 'staff')[];
     icon: typeof ClipboardList;
     primary?: boolean;
+    end?: boolean;
+    mobileHidden?: boolean;
 };
 
 const tabs: TabConfig[] = [
     { path: '/orders', label: 'Pesanan', roles: ['owner', 'staff'], icon: ClipboardList, primary: true },
     { path: '/catalog', label: 'Katalog', roles: ['owner'], icon: Package },
-    { path: '/reports', label: 'Laporan', roles: ['owner'], icon: BarChart3 },
+    { path: '/reports', label: 'Laporan', roles: ['owner'], icon: BarChart3, end: true },
+    { path: '/reports/orders', label: 'Laporan Detail Pesanan', roles: ['owner'], icon: FileSpreadsheet, mobileHidden: true },
     { path: '/users', label: 'Pengguna', roles: ['owner'], icon: Users },
     { path: '/settings', label: 'Pengaturan', roles: ['owner'], icon: Settings },
 ];
@@ -59,6 +63,7 @@ function MobileTabItem({ tab }: { tab: TabConfig }) {
     return (
         <NavLink
             to={tab.path}
+            end={tab.end}
             className={({ isActive }) =>
                 cn(
                     'flex min-w-0 flex-1 flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-medium transition-colors',
@@ -117,7 +122,7 @@ function MobileHeroTab({ tab }: { tab: TabConfig }) {
 export function MobileTabBar() {
     const { user } = useApi();
     const role = user?.role || 'staff';
-    const visibleTabs = tabs.filter((tab) => tab.roles.includes(role));
+    const visibleTabs = tabs.filter((tab) => tab.roles.includes(role) && !tab.mobileHidden);
     const { primary, left, right } = splitMobileTabs(visibleTabs);
 
     return (
@@ -176,7 +181,7 @@ export function DesktopSidebar() {
                 {visibleTabs.map((tab) => {
                     const Icon = tab.icon;
                     return (
-                        <NavLink key={tab.path} to={tab.path} className={({ isActive }) => navClass(isActive)}>
+                        <NavLink key={tab.path} to={tab.path} end={tab.end} className={({ isActive }) => navClass(isActive)}>
                             <Icon />
                             <span>{tab.label}</span>
                         </NavLink>

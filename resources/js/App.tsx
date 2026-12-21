@@ -10,6 +10,7 @@ const Orders = lazy(() => import('@/pages/Orders'));
 const Catalog = lazy(() => import('@/pages/Catalog'));
 const Users = lazy(() => import('@/pages/Users'));
 const ReportsDashboard = lazy(() => import('@/pages/reports/ReportsDashboard'));
+const OrderDetailReport = lazy(() => import('@/pages/reports/OrderDetailReport'));
 const SettingsLayout = lazy(() => import('@/pages/settings/SettingsLayout'));
 const SettingsProfile = lazy(() => import('@/pages/settings/SettingsProfile'));
 const SettingsAppearance = lazy(() => import('@/pages/settings/SettingsAppearance'));
@@ -92,6 +93,14 @@ export default function App() {
                         element={
                             <ProtectedRoute roles={['owner']}>
                                 <ReportsDashboard />
+                            </ProtectedRoute>
+                        }
+                    />
+                    <Route
+                        path="/reports/orders"
+                        element={
+                            <ProtectedRoute roles={['owner']}>
+                                <OrderDetailReport />
                             </ProtectedRoute>
                         }
                     />

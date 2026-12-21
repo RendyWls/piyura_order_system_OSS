@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -312,6 +313,9 @@ export default function ReportsDashboard() {
                 description="Ringkasan bisnis dan performa penjualan"
                 action={
                     <div className="flex flex-wrap gap-2">
+                        <Button size="sm" variant="secondary" nativeButton={false} render={<Link to="/reports/orders" />}>
+                            Detail Pesanan
+                        </Button>
                         <Button size="sm" onClick={() => printReport(false)} disabled={printing}>
                             {printing ? <Spinner data-icon="inline-start" /> : null}
                             Cetak

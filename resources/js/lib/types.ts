@@ -574,6 +574,17 @@ export interface PaginatedResponse<T> {
     total: number;
 }
 
+export interface OrderDetailReportSummary {
+    total_orders: number;
+    total_items: number;
+    total_revenue: number;
+    total_paid: number;
+}
+
+export interface OrderDetailReportResponse extends PaginatedResponse<Order> {
+    summary: OrderDetailReportSummary;
+}
+
 export interface ReceivableOrder {
     id: number;
     order_date: string;
