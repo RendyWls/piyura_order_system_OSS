@@ -90,7 +90,7 @@ interface ProductsPanelProps {
 export const ProductsPanel = forwardRef<ProductsPanelHandle, ProductsPanelProps>(
     function ProductsPanel({ onInventoryChange }, ref) {
     const { api, user } = useApi();
-    const isOwner = user?.role === 'owner';
+    const isOwner = user?.menu_permissions?.includes('catalog') ?? false;
     // Full catalog via bounded page walks (resources now paginate; see listAll).
     const {
         data: products,

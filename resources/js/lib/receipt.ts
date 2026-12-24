@@ -280,7 +280,7 @@ export function buildReceiptFragment(
     const footer: string[] = [];
     if (tenant?.invoice_footer_text) footer.push(txt(tenant.invoice_footer_text));
     if (app.show_platform_credit_on_invoice) {
-        footer.push(txt(`Powered by ${app.platform_name} · ${app.app_name}`));
+        footer.push(txt(`Powered by ${tenant?.name ?? app.app_name}`));
     }
     if (footer.length > 0) {
         parts.push(rule());

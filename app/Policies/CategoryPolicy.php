@@ -24,16 +24,16 @@ class CategoryPolicy
 
     public function create(User $user): bool
     {
-        return $user->isOwner();
+        return $user->canAccessMenu('catalog');
     }
 
     public function update(User $user, Category $category): bool
     {
-        return $user->isOwner() ;
+        return $user->canAccessMenu('catalog');
     }
 
     public function delete(User $user, Category $category): bool
     {
-        return $user->isOwner() ;
+        return $user->canAccessMenu('catalog');
     }
 }

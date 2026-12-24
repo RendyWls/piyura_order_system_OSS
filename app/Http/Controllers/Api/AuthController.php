@@ -111,7 +111,7 @@ class AuthController extends Controller
             ],
         ]);
 
-        if (! $request->user()->isOwner()) {
+        if (! $request->user()->canAccessMenu('users')) {
             return response()->json(['message' => 'Unauthorized.'], 403);
         }
 
@@ -166,6 +166,7 @@ class AuthController extends Controller
 
     private function formatUser(User $user): array
     {
-        return $user->only('id', 'name', 'email', 'role', 'tenant_id');
+        $user->loadMissing('customRole');
+        return array_merge($user->only('id', 'name', 'email', 'role', 'role_id', 'role_name', 'menu_permissions', 'tenant_id'));
     }
 }

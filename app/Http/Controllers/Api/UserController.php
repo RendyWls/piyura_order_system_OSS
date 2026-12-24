@@ -26,7 +26,7 @@ class UserController extends Controller
         ]);
 
         return response()->json(
-            User::where('tenant_id', auth()->user()->tenant_id)
+            User::with('customRole')->where('tenant_id', auth()->user()->tenant_id)
                 ->orderBy('id')
                 ->paginate((int) ($validated['per_page'] ?? 20))
         );
@@ -43,11 +43,23 @@ class UserController extends Controller
             ],
             'password' => 'required|string|min:8',
             'role' => ['sometimes', Rule::enum(UserRole::class)],
+            'role_id' => ['nullable', 'integer', Rule::exists('user_roles', 'id')->where('tenant_id', $request->user()->tenant_id)],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
         $validated['password'] = Hash::make($validated['password']);
-        $validated['role'] = $validated['role'] ?? UserRole::Staff->value;
+        if (! empty($validated['role_id'])) {
+            if (($validated['role'] ?? null) === UserRole::Owner->value) {
+                return response()->json(['message' => 'Role khusus tidak dapat diberi hak Owner.'], 422);
+            }
+            $validated['role'] = UserRole::Staff->value;
+        } else {
+            $validated['role'] = $validated['role'] ?? UserRole::Staff->value;
+            $validated['role_id'] = null;
+        }
+        if ($validated['role'] === UserRole::Owner->value && ! $request->user()->isOwner()) {
+            return response()->json(['message' => 'Hanya Owner yang dapat membuat Owner baru.'], 403);
+        }
         $validated['is_active'] = $validated['is_active'] ?? true;
         $validated['tenant_id'] = $request->user()->tenant_id;
 
@@ -74,14 +86,29 @@ class UserController extends Controller
             ],
             'password' => 'sometimes|string|min:8',
             'role' => ['sometimes', Rule::enum(UserRole::class)],
+            'role_id' => ['sometimes', 'nullable', 'integer', Rule::exists('user_roles', 'id')->where('tenant_id', $request->user()->tenant_id)],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
         if ($user->id === $request->user()->id
-            && (isset($validated['role']) || isset($validated['is_active']))) {
+            && ((isset($validated['role']) && $validated['role'] !== $user->role->value)
+                || (array_key_exists('role_id', $validated) && (int) $validated['role_id'] !== (int) $user->role_id)
+                || isset($validated['is_active']))) {
             return response()->json([
                 'message' => 'You cannot change your own role or active status.',
             ], 422);
+        }
+
+        if (! empty($validated['role_id'])) {
+            if (($validated['role'] ?? null) === UserRole::Owner->value) {
+                return response()->json(['message' => 'Role khusus tidak dapat diberi hak Owner.'], 422);
+            }
+            $validated['role'] = UserRole::Staff->value;
+        } elseif (array_key_exists('role_id', $validated) && $validated['role_id'] === null) {
+            $validated['role'] = $validated['role'] ?? UserRole::Staff->value;
+        }
+        if (($validated['role'] ?? null) === UserRole::Owner->value && ! $request->user()->isOwner()) {
+            return response()->json(['message' => 'Hanya Owner yang dapat menetapkan role Owner.'], 403);
         }
 
         $removesActiveOwner = $user->isOwner()

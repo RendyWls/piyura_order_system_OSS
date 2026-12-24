@@ -21,6 +21,14 @@ class RoleMiddleware
             if ($user->role->value === $role) {
                 return $next($request);
             }
+            if ($role === 'owner') {
+                $menu = MenuAccessMiddleware::menuFor($request);
+                if ($menu === 'orders_or_catalog'
+                    ? ($user->canAccessMenu('orders') || $user->canAccessMenu('catalog'))
+                    : ($menu && $user->canAccessMenu($menu))) {
+                    return $next($request);
+                }
+            }
         }
 
         abort(403, 'Insufficient role permissions.');

@@ -19,7 +19,9 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, LogsActivity, Notifiable;
 
-    protected $fillable = ['tenant_id', 'name', 'email', 'password', 'role', 'is_active'];
+    protected $fillable = ['tenant_id', 'name', 'email', 'password', 'role', 'role_id', 'is_active'];
+
+    protected $appends = ['role_name', 'menu_permissions'];
 
     protected $guarded = ['is_platform_admin'];
 
@@ -37,6 +39,34 @@ class User extends Authenticatable
     public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class);
+    }
+
+    public function customRole(): BelongsTo
+    {
+        return $this->belongsTo(AccessRole::class, 'role_id');
+    }
+
+    public function getRoleNameAttribute(): string
+    {
+        return $this->customRole?->name ?? ($this->isOwner() ? 'Owner' : 'Staff');
+    }
+
+    public function getMenuPermissionsAttribute(): array
+    {
+        if ($this->isOwner()) {
+            return array_keys(AccessRole::MENUS);
+        }
+
+        if ($this->role_id) {
+            return $this->customRole?->menu_permissions ?? [];
+        }
+
+        return ['orders'];
+    }
+
+    public function canAccessMenu(string $menu): bool
+    {
+        return $this->isOwner() || in_array($menu, $this->menu_permissions, true);
     }
 
     public function isOwner(): bool

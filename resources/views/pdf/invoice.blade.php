@@ -444,7 +444,7 @@
         <p>{{ $tenant->invoice_footer_text }}</p>
     @endif
     @if ($showPlatformCredit)
-        <p class="platform-credit">Powered by {{ $platformName }} · {{ $appName }}</p>
+        <p class="platform-credit">Powered by {{ $tenant?->name ?? $appName }}</p>
     @endif
 </div>
 </body>

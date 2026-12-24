@@ -34,6 +34,7 @@ import { useLongPress } from '@/hooks/use-long-press';
 import { useApi } from '@/lib/ApiProvider';
 import { haptic } from '@/lib/format';
 import type { PaginatedResponse, User } from '@/lib/types';
+import type { AccessRole } from '@/pages/users/RolesPanel';
 
 const emptyForm = () => ({ name: '', email: '', password: '', role: 'staff', is_active: true });
 
@@ -44,6 +45,7 @@ export interface StaffPanelHandle {
 export const StaffPanel = forwardRef<StaffPanelHandle>(function StaffPanel(_props, ref) {
     const { api, user: currentUser } = useApi();
     const [users, setUsers] = useState<User[]>([]);
+    const [roles, setRoles] = useState<AccessRole[]>([]);
     const [loading, setLoading] = useState(true);
     const [page, setPage] = useState(1);
     const [lastPage, setLastPage] = useState(1);
@@ -57,12 +59,13 @@ export const StaffPanel = forwardRef<StaffPanelHandle>(function StaffPanel(_prop
 
     const load = useCallback(async () => {
         try {
-            const data = await api.list<PaginatedResponse<User>>('users', {
-                page: String(page),
-                per_page: '20',
-            });
+            const [data, roleRows] = await Promise.all([
+                api.list<PaginatedResponse<User>>('users', { page: String(page), per_page: '20' }),
+                api.request<AccessRole[]>('/roles'),
+            ]);
             setUsers(data.data);
             setLastPage(data.last_page);
+            setRoles(roleRows);
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Gagal memuat');
         } finally {
@@ -89,13 +92,14 @@ export const StaffPanel = forwardRef<StaffPanelHandle>(function StaffPanel(_prop
 
     function openEdit(u: User) {
         setEditing(u);
-        setForm({ name: u.name, email: u.email, password: '', role: u.role, is_active: u.is_active });
+        setForm({ name: u.name, email: u.email, password: '', role: u.role_id ? `role:${u.role_id}` : u.role, is_active: u.is_active });
         setDrawerOpen(true);
     }
 
     async function save() {
         try {
-            const payload = { ...form };
+            const payload = { ...form, role_id: form.role.startsWith('role:') ? Number(form.role.slice(5)) : null };
+            if (payload.role.startsWith('role:')) payload.role = 'staff';
             if (editing && !payload.password) delete (payload as { password?: string }).password;
             if (editing) {
                 await api.update('users', editing.id, payload);
@@ -207,14 +211,16 @@ export const StaffPanel = forwardRef<StaffPanelHandle>(function StaffPanel(_prop
                             onValueChange={(v) => setForm({ ...form, role: v })}
                             items={[
                                 { value: 'staff', label: 'Staff' },
-                                { value: 'owner', label: 'Owner' },
+                                ...(currentUser?.role === 'owner' ? [{ value: 'owner', label: 'Owner' }] : []),
+                                ...roles.map((role) => ({ value: `role:${role.id}`, label: role.name })),
                             ]}
                         >
                             <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                             <SelectContent>
                                 <SelectGroup>
                                     <SelectItem value="staff">Staff</SelectItem>
-                                    <SelectItem value="owner">Owner</SelectItem>
+                                    {currentUser?.role === 'owner' ? <SelectItem value="owner">Owner</SelectItem> : null}
+                                    {roles.map((role) => <SelectItem key={role.id} value={`role:${role.id}`}>{role.name}</SelectItem>)}
                                 </SelectGroup>
                             </SelectContent>
                         </Select>
@@ -289,7 +295,7 @@ function StaffRow({ user, isSelf, onEdit, onReset, onDelete }: StaffRowProps) {
         return (
             <IosListRow
                 title={user.name}
-                subtitle={user.email}
+                subtitle={`${user.email} · ${user.role_name ?? (user.role === 'owner' ? 'Owner' : 'Staff')}`}
                 trailing={<Badge variant="secondary">Anda</Badge>}
             />
         );
@@ -311,7 +317,7 @@ function StaffRow({ user, isSelf, onEdit, onReset, onDelete }: StaffRowProps) {
         >
             <IosListRow
                 title={user.name}
-                subtitle={user.email}
+                subtitle={`${user.email} · ${user.role_name ?? (user.role === 'owner' ? 'Owner' : 'Staff')}`}
                 onClick={handleClick}
                 trailing={
                     <Badge variant={user.is_active ? 'default' : 'destructive'}>

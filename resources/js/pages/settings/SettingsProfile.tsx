@@ -26,7 +26,7 @@ const emptyForm = (tenant?: TenantBranding | null) => ({
 
 export default function SettingsProfile() {
     const { api, user, tenant, refreshTenant } = useApi();
-    const isOwner = user?.role === 'owner';
+    const isOwner = user?.menu_permissions?.includes('settings') ?? false;
     const fileRef = useRef<HTMLInputElement>(null);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);

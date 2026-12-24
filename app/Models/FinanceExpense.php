@@ -11,7 +11,7 @@ class FinanceExpense extends Model
 {
     use BelongsToTenant;
 
-    protected $fillable = ['tenant_id', 'user_id', 'investor_id', 'expense_date', 'amount', 'category', 'note', 'funding_type', 'source_name'];
+    protected $fillable = ['tenant_id', 'user_id', 'investor_id', 'expense_date', 'amount', 'category', 'note', 'funding_type', 'source_name', 'payment_channel'];
 
     protected function casts(): array
     {

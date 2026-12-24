@@ -7,6 +7,9 @@ export interface User {
     name: string;
     email: string;
     role: 'owner' | 'staff';
+    role_id?: number | null;
+    role_name?: string;
+    menu_permissions?: string[];
     tenant_id: number;
     is_active: boolean;
     is_platform_admin?: boolean;

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\ActivityLogController;
+use App\Http\Controllers\Api\AccessRoleController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CustomerController;
@@ -46,7 +47,7 @@ Route::get('/integrations/google/callback', [GoogleSheetsController::class, 'cal
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 Route::post('/password/reset', [AuthController::class, 'resetPassword'])->middleware('throttle:password-reset');
 
-Route::middleware(['auth:sanctum', 'tenant', 'tenant.active', 'throttle:api'])->group(function () {
+Route::middleware(['auth:sanctum', 'tenant', 'tenant.active', 'throttle:api', 'menu.access'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/user', [AuthController::class, 'user']);
 
@@ -59,6 +60,7 @@ Route::middleware(['auth:sanctum', 'tenant', 'tenant.active', 'throttle:api'])->
 
     Route::middleware('role:owner')->group(function () {
         Route::apiResource('users', UserController::class);
+        Route::apiResource('roles', AccessRoleController::class)->except(['show']);
         Route::post('/password/email', [AuthController::class, 'sendResetLink'])->middleware('throttle:password-reset');
         Route::get('/settings/ppn', [SettingsController::class, 'ppn']);
         Route::patch('/settings/ppn', [SettingsController::class, 'updatePpn']);
@@ -112,6 +114,7 @@ Route::middleware(['auth:sanctum', 'tenant', 'tenant.active', 'throttle:api'])->
         Route::apiResource('customers', CustomerController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('expenses', ExpenseController::class)->except(['show']);
         Route::post('/finance/expenses', [FinanceController::class, 'storeExpense']);
+        Route::patch('/finance/source-rate', [FinanceController::class, 'updateSourceRate']);
         Route::patch('/finance/expenses/{financeExpense}', [FinanceController::class, 'updateExpense']);
         Route::delete('/finance/expenses/{financeExpense}', [FinanceController::class, 'destroyExpense']);
         Route::get('/finance/report', [FinanceController::class, 'report']);

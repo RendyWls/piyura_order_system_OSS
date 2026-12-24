@@ -14,7 +14,7 @@ import type { PaymentSettings } from '@/lib/types';
 
 export default function SettingsPayment() {
     const { api, user } = useApi();
-    const isOwner = user?.role === 'owner';
+    const isOwner = user?.menu_permissions?.includes('settings') ?? false;
     const fileRef = useRef<HTMLInputElement>(null);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);

@@ -17,7 +17,7 @@ const SettingsAppearance = lazy(() => import('@/pages/settings/SettingsAppearanc
 const SettingsOps = lazy(() => import('@/pages/settings/SettingsOps'));
 const SettingsPayment = lazy(() => import('@/pages/settings/SettingsPayment'));
 
-function ProtectedRoute({ children, roles }: { children: React.ReactNode; roles?: string[] }) {
+function ProtectedRoute({ children, roles, menu }: { children: React.ReactNode; roles?: string[]; menu?: string }) {
     const { user, loading, offline } = useApi();
     if (loading) return <PageFallback />;
     if (!user) {
@@ -27,7 +27,16 @@ function ProtectedRoute({ children, roles }: { children: React.ReactNode; roles?
         return <Navigate to="/login" replace />;
     }
     if (roles && !roles.includes(user.role)) return <Navigate to="/orders" replace />;
+    if (menu && !user.menu_permissions?.includes(menu)) return <Navigate to={homePath(user)} replace />;
     return <>{children}</>;
+}
+
+function homePath(user: { menu_permissions?: string[] }): string {
+    const paths: Record<string, string> = {
+        orders: '/orders', catalog: '/catalog', reports: '/reports',
+        finance: '/finance', users: '/users', settings: '/settings',
+    };
+    return user.menu_permissions?.map((menu) => paths[menu]).find(Boolean) ?? '/login';
 }
 
 export default function App() {
@@ -38,7 +47,7 @@ export default function App() {
             <Routes>
                 <Route
                     path="/login"
-                    element={!loading && user ? <Navigate to="/orders" replace /> : <Login />}
+                    element={!loading && user ? <Navigate to={homePath(user)} replace /> : <Login />}
                 />
                 <Route
                     path="/"
@@ -46,7 +55,7 @@ export default function App() {
                         loading ? (
                             <PageFallback />
                         ) : user ? (
-                            <Navigate to="/orders" replace />
+                            <Navigate to={homePath(user)} replace />
                         ) : offline ? (
                             <OfflineFallback />
                         ) : (
@@ -55,11 +64,11 @@ export default function App() {
                     }
                 />
                 <Route element={<AppShell />}>
-                    <Route path="/orders" element={<Orders />} />
+                    <Route path="/orders" element={<ProtectedRoute menu="orders"><Orders /></ProtectedRoute>} />
                     <Route
                         path="/settings"
                         element={
-                            <ProtectedRoute roles={['owner']}>
+                            <ProtectedRoute menu="settings">
                                 <SettingsLayout />
                             </ProtectedRoute>
                         }
@@ -75,7 +84,7 @@ export default function App() {
                     <Route
                         path="/catalog"
                         element={
-                            <ProtectedRoute roles={['owner']}>
+                            <ProtectedRoute menu="catalog">
                                 <Catalog />
                             </ProtectedRoute>
                         }
@@ -83,7 +92,7 @@ export default function App() {
                     <Route
                         path="/users"
                         element={
-                            <ProtectedRoute roles={['owner']}>
+                            <ProtectedRoute menu="users">
                                 <Users />
                             </ProtectedRoute>
                         }
@@ -91,7 +100,7 @@ export default function App() {
                     <Route
                         path="/reports"
                         element={
-                            <ProtectedRoute roles={['owner']}>
+                            <ProtectedRoute menu="reports">
                                 <ReportsDashboard />
                             </ProtectedRoute>
                         }
@@ -103,7 +112,7 @@ export default function App() {
                     <Route
                         path="/finance"
                         element={
-                            <ProtectedRoute roles={['owner']}>
+                            <ProtectedRoute menu="finance">
                                 <Finance />
                             </ProtectedRoute>
                         }

@@ -36,6 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
+            'menu.access' => \App\Http\Middleware\MenuAccessMiddleware::class,
             'tenant' => \App\Http\Middleware\SetCurrentTenant::class,
             'tenant.active' => \App\Http\Middleware\EnsureTenantActive::class,
             'n8n.backup' => VerifyN8nBackupSecret::class,

@@ -15,10 +15,17 @@ type FinanceReport = {
     paid_sales: number;
     paid_order_count: number;
     cash_expenses: number;
+    cash_received: number;
+    bank_received: number;
+    dp_received: number;
+    cash_account_expenses: number;
+    sales_balance_after_cash_spending: number;
+    cash_balance: number;
+    bank_balance: number;
     capital_return: number;
     profit: number;
-    expenses: { id: number; editable: boolean; kind?: 'legacy' | 'finance'; date: string; category: string; note?: string | null; amount: number; source: string; funding_type?: 'cash' | 'capital'; source_name?: string | null; capital_return: boolean }[];
-    capital_sources: { name: string; capital_expenses: number; share_percent: number; capital_return: number; profit_share: number }[];
+    expenses: { id: number; editable: boolean; kind?: 'legacy' | 'finance'; date: string; category: string; note?: string | null; amount: number; source: string; funding_type?: 'cash' | 'capital'; payment_channel?: 'cash' | 'bank' | null; source_name?: string | null; capital_return: boolean }[];
+    capital_sources: { name: string; capital_expenses: number; profit_percentage: number; capital_return: number; profit_share: number }[];
 };
 
 const categories: [ExpenseCategory, string][] = [
@@ -36,11 +43,13 @@ export default function Finance() {
     const [from, setFrom] = useState(() => `${new Date().getFullYear()}-01-01`);
     const [to, setTo] = useState(todayISO());
     const [report, setReport] = useState<FinanceReport | null>(null);
+    const [profitPercentages, setProfitPercentages] = useState<Record<string, string>>({});
     const [expenseDate, setExpenseDate] = useState(todayISO());
     const [expenseAmount, setExpenseAmount] = useState('');
     const [expenseCategory, setExpenseCategory] = useState<ExpenseCategory>('bahan_baku');
     const [expenseNote, setExpenseNote] = useState('');
     const [sourceType, setSourceType] = useState<'cash' | 'capital'>('cash');
+    const [paymentChannel, setPaymentChannel] = useState<'cash' | 'bank'>('cash');
     const [sourceName, setSourceName] = useState('');
     const [editingId, setEditingId] = useState<number | null>(null);
     const [editingKind, setEditingKind] = useState<'legacy' | 'finance' | null>(null);
@@ -49,7 +58,9 @@ export default function Finance() {
     const load = useCallback(async () => {
         setLoading(true);
         try {
-            setReport(await api.request<FinanceReport>(`/finance/report?from=${from}&to=${to}`));
+            const data = await api.request<FinanceReport>(`/finance/report?from=${from}&to=${to}`);
+            setReport(data);
+            setProfitPercentages(Object.fromEntries(data.capital_sources.map((source) => [source.name, String(source.profit_percentage)])));
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Gagal memuat laporan keuangan');
         } finally {
@@ -68,6 +79,7 @@ export default function Finance() {
             note: expenseNote.trim() || null,
             funding_type: sourceType,
             source_name: sourceType === 'capital' ? sourceName.trim() : null,
+            payment_channel: sourceType === 'cash' ? paymentChannel : null,
         };
         try {
             if (editingId && editingKind === 'legacy') await api.update('expenses', editingId, payload);
@@ -94,6 +106,7 @@ export default function Finance() {
         setExpenseCategory((categories.find(([key, label]) => key === expense.category || label === expense.category)?.[0] ?? 'lain_lain') as ExpenseCategory);
         setExpenseNote(expense.note ?? '');
         setSourceType(expense.kind === 'legacy' ? 'cash' : (expense.funding_type ?? (expense.capital_return ? 'capital' : 'cash')));
+        setPaymentChannel(expense.payment_channel === 'bank' ? 'bank' : 'cash');
         setSourceName(expense.source_name ?? '');
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -109,6 +122,19 @@ export default function Finance() {
             await load();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : 'Gagal menghapus pengeluaran');
+        }
+    }
+
+    async function saveProfitPercentage(name: string) {
+        try {
+            await api.request('/finance/source-rate', {
+                method: 'PATCH',
+                body: { name, profit_percentage: Number(profitPercentages[name] ?? 0) },
+            });
+            toast.success(`Persentase laba ${name} disimpan`);
+            await load();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Gagal menyimpan persentase laba');
         }
     }
 
@@ -137,7 +163,7 @@ export default function Finance() {
         <Page className="flex flex-col gap-4">
             <IosPageHeader
                 title="Keuangan"
-                description="Penjualan lunas, pengeluaran, pengembalian modal, dan bagi hasil"
+                description="Uang masuk dari DP dan pelunasan, pengeluaran, pengembalian modal, dan bagi hasil"
                 action={<div className="flex gap-2"><Button variant="secondary" onClick={() => void printReport(false)}>Cetak</Button><Button onClick={() => void printReport(true)}>Unduh PDF</Button></div>}
             />
             <Card><CardContent className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
@@ -146,12 +172,22 @@ export default function Finance() {
                 <Button variant="outline" onClick={() => void load()} disabled={loading}>Perbarui laporan</Button>
             </CardContent></Card>
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {[['Penjualan lunas', report?.paid_sales ?? 0], ['Biaya kas / DP', report?.cash_expenses ?? 0], ['Pengembalian modal', report?.capital_return ?? 0], ['Sisa laba', report?.profit ?? 0]].map(([label, value]) => (
+            <Card>
+                <CardHeader><CardTitle>Total uang masuk periode ini</CardTitle><CardDescription>Gabungan DP dan pelunasan melalui tunai, transfer, dan QRIS. Angka ini tidak dikurangi pengeluaran.</CardDescription></CardHeader>
+                <CardContent><p className="text-2xl font-semibold tabular-nums">{formatCurrency(report?.paid_sales ?? 0)}</p></CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader><CardTitle>Sisa setelah belanja tunai</CardTitle><CardDescription>Total uang masuk dikurangi pengeluaran yang sumbernya kas penjualan dan dibayar tunai. Pengeluaran modal dan pembayaran bank tidak mengurangi angka ini.</CardDescription></CardHeader>
+                <CardContent><p className="text-2xl font-semibold tabular-nums">{formatCurrency(report?.sales_balance_after_cash_spending ?? 0)}</p></CardContent>
+            </Card>
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {[['Total biaya usaha', report?.cash_expenses ?? 0], ['Pengembalian modal', report?.capital_return ?? 0], ['Sisa laba', report?.profit ?? 0]].map(([label, value]) => (
                     <Card key={String(label)}><CardContent><p className="text-sm text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums">{formatCurrency(Number(value))}</p></CardContent></Card>
                 ))}
             </div>
-            <p className="text-sm text-muted-foreground">Penjualan dihitung saat order lunas berdasarkan tanggal pelunasan. Belanja bermodal dikembalikan terpisah; porsi laba mengikuti jumlah belanja modal yang tercatat per nama.</p>
+            <p className="text-sm text-muted-foreground">Uang masuk dihitung dari setiap pembayaran DP dan pelunasan berdasarkan tanggal uang diterima. Modal kembali mengikuti jumlah belanja per nama. Persentase laba Anda atur sendiri; total seluruh persentase maksimal 100%.</p>
 
             <Card><CardHeader><CardTitle>{editingId ? 'Ubah pembelian / pengeluaran' : 'Catat pembelian / pengeluaran'}</CardTitle><CardDescription>Pilih kas uang masuk, atau modal lalu isi nama sumber modal.</CardDescription></CardHeader><CardContent><FieldGroup>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -162,13 +198,14 @@ export default function Finance() {
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                     <Field><FieldLabel>Sumber uang</FieldLabel><select className="h-10 rounded-md border bg-background px-3" value={sourceType} disabled={editingKind === 'legacy'} onChange={(e) => setSourceType(e.target.value as 'cash' | 'capital')}><option value="cash">Kas penjualan / uang DP</option><option value="capital">Modal</option></select></Field>
+                    {sourceType === 'cash' && editingKind !== 'legacy' ? <Field><FieldLabel>Dibayar dari</FieldLabel><select className="h-10 rounded-md border bg-background px-3" value={paymentChannel} onChange={(e) => setPaymentChannel(e.target.value as 'cash' | 'bank')}><option value="cash">Tunai</option><option value="bank">Bank (transfer / QRIS)</option></select></Field> : null}
                     {sourceType === 'capital' ? <Field><FieldLabel>Nama sumber modal</FieldLabel><Input value={sourceName} onChange={(e) => setSourceName(e.target.value)} placeholder="Contoh: Rendy" /></Field> : null}
                 </div>
                 {editingKind === 'legacy' ? <p className="text-xs text-muted-foreground">Sumber pengeluaran lama tetap tercatat sebagai kas. Untuk mengganti sumbernya, hapus lalu catat ulang di sini.</p> : null}
                 <div className="flex flex-wrap gap-2"><Button onClick={saveExpense} disabled={sourceType === 'capital' && !sourceName.trim()}>{editingId ? 'Simpan perubahan' : 'Simpan pengeluaran'}</Button>{editingId ? <Button variant="outline" onClick={() => { setEditingId(null); setEditingKind(null); setExpenseAmount(''); setExpenseNote(''); setSourceName(''); }}>Batal ubah</Button> : null}</div>
             </FieldGroup></CardContent></Card>
 
-            <Card><CardHeader><CardTitle>Pengembalian modal dan bagi hasil</CardTitle></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm"><thead><tr className="border-b text-left text-muted-foreground"><th className="p-2">Sumber modal</th><th className="p-2 text-right">Belanja modal</th><th className="p-2 text-right">Porsi laba</th><th className="p-2 text-right">Modal kembali</th><th className="p-2 text-right">Bagian laba</th></tr></thead><tbody>{report?.capital_sources.map((row) => <tr className="border-b last:border-0" key={row.name}><td className="p-2">{row.name}</td><td className="p-2 text-right">{formatCurrency(row.capital_expenses)}</td><td className="p-2 text-right">{row.share_percent.toFixed(2)}%</td><td className="p-2 text-right">{formatCurrency(row.capital_return)}</td><td className="p-2 text-right">{formatCurrency(row.profit_share)}</td></tr>)}</tbody></table>{!report?.capital_sources.length && <p className="py-4 text-center text-sm text-muted-foreground">Belum ada belanja bermodal di periode ini.</p>}</CardContent></Card>
+            <Card><CardHeader><CardTitle>Pengembalian modal dan pembagian laba</CardTitle><CardDescription>Jumlah modal kembali dicatat dari belanja. Atur sendiri persentase bagian laba untuk tiap nama.</CardDescription></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm"><thead><tr className="border-b text-left text-muted-foreground"><th className="p-2">Sumber modal</th><th className="p-2 text-right">Belanja modal</th><th className="p-2 text-right">Modal kembali</th><th className="p-2 text-right">Bagian laba (%)</th><th className="p-2 text-right">Jumlah laba</th><th className="p-2">Aksi</th></tr></thead><tbody>{report?.capital_sources.map((row) => <tr className="border-b last:border-0" key={row.name}><td className="p-2">{row.name}</td><td className="p-2 text-right">{formatCurrency(row.capital_expenses)}</td><td className="p-2 text-right">{formatCurrency(row.capital_return)}</td><td className="p-2"><Input aria-label={`Persentase laba ${row.name}`} type="number" min="0" max="100" step="0.01" className="ml-auto w-28 text-right tabular-nums" value={profitPercentages[row.name] ?? '0'} onChange={(e) => setProfitPercentages((current) => ({ ...current, [row.name]: e.target.value }))} /></td><td className="p-2 text-right">{formatCurrency(row.profit_share)}</td><td className="p-2"><Button size="sm" variant="outline" onClick={() => void saveProfitPercentage(row.name)}>Simpan %</Button></td></tr>)}</tbody></table>{!report?.capital_sources.length && <p className="py-4 text-center text-sm text-muted-foreground">Belum ada sumber modal yang dicatat.</p>}</CardContent></Card>
 
             <Card><CardHeader><CardTitle>Pengeluaran periode</CardTitle></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm"><thead><tr className="border-b text-left text-muted-foreground"><th className="p-2">Tanggal</th><th className="p-2">Catatan / jenis</th><th className="p-2">Sumber</th><th className="p-2">Perlakuan</th><th className="p-2 text-right">Jumlah</th><th className="p-2">Aksi</th></tr></thead><tbody>{report?.expenses.map((expense) => <tr className="border-b last:border-0" key={`${expense.editable ? 'finance' : 'legacy'}-${expense.id}`}><td className="p-2">{expense.date}</td><td className="p-2">{expense.note || expense.category}</td><td className="p-2">{expense.source}</td><td className="p-2">{expense.capital_return ? 'Pengembalian modal' : 'Biaya usaha'}</td><td className="p-2 text-right">{formatCurrency(expense.amount)}</td><td className="p-2">{expense.editable ? <div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => editExpense(expense)}>Ubah</Button><Button size="sm" variant="destructive" onClick={() => void deleteExpense(expense.id)}>Hapus</Button></div> : <span className="text-xs text-muted-foreground">Menu Pengeluaran</span>}</td></tr>)}</tbody></table>{!report?.expenses.length && <p className="py-4 text-center text-sm text-muted-foreground">Belum ada pengeluaran di periode ini.</p>}</CardContent></Card>
         </Page>

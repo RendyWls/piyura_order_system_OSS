@@ -24,16 +24,16 @@ class ProductPolicy
 
     public function create(User $user): bool
     {
-        return $user->isOwner();
+        return $user->canAccessMenu('catalog');
     }
 
     public function update(User $user, Product $product): bool
     {
-        return $user->isOwner() ;
+        return $user->canAccessMenu('catalog');
     }
 
     public function delete(User $user, Product $product): bool
     {
-        return $user->isOwner() ;
+        return $user->canAccessMenu('catalog');
     }
 }

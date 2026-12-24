@@ -19,7 +19,7 @@ import { InventoryAlertButton } from '@/components/inventory/InventoryAlertButto
 type TabConfig = {
     path: string;
     label: string;
-    roles: readonly ('owner' | 'staff')[];
+    menu: string;
     icon: typeof ClipboardList;
     primary?: boolean;
     end?: boolean;
@@ -27,12 +27,12 @@ type TabConfig = {
 };
 
 const tabs: TabConfig[] = [
-    { path: '/orders', label: 'Pesanan', roles: ['owner', 'staff'], icon: ClipboardList, primary: true },
-    { path: '/catalog', label: 'Katalog', roles: ['owner'], icon: Package },
-    { path: '/reports', label: 'Laporan', roles: ['owner'], icon: BarChart3, end: true },
-    { path: '/finance', label: 'Keuangan', roles: ['owner'], icon: Wallet },
-    { path: '/users', label: 'Pengguna', roles: ['owner'], icon: Users },
-    { path: '/settings', label: 'Pengaturan', roles: ['owner'], icon: Settings },
+    { path: '/orders', label: 'Pesanan', menu: 'orders', icon: ClipboardList, primary: true },
+    { path: '/catalog', label: 'Katalog', menu: 'catalog', icon: Package },
+    { path: '/reports', label: 'Laporan', menu: 'reports', icon: BarChart3, end: true },
+    { path: '/finance', label: 'Keuangan', menu: 'finance', icon: Wallet },
+    { path: '/users', label: 'Pengguna', menu: 'users', icon: Users },
+    { path: '/settings', label: 'Pengaturan', menu: 'settings', icon: Settings },
 ];
 
 function navClass(isActive: boolean, compact = false) {
@@ -121,8 +121,7 @@ function MobileHeroTab({ tab }: { tab: TabConfig }) {
 
 export function MobileTabBar() {
     const { user } = useApi();
-    const role = user?.role || 'staff';
-    const visibleTabs = tabs.filter((tab) => tab.roles.includes(role) && !tab.mobileHidden);
+    const visibleTabs = tabs.filter((tab) => user?.menu_permissions?.includes(tab.menu) && !tab.mobileHidden);
     const { primary, left, right } = splitMobileTabs(visibleTabs);
 
     return (
@@ -153,8 +152,7 @@ export function MobileTabBar() {
 
 export function DesktopSidebar() {
     const { user, tenant, logout } = useApi();
-    const role = user?.role || 'staff';
-    const visibleTabs = tabs.filter((tab) => tab.roles.includes(role));
+    const visibleTabs = tabs.filter((tab) => user?.menu_permissions?.includes(tab.menu));
     const tenantInitial = tenant?.name?.charAt(0)?.toUpperCase() ?? '?';
     const tenantLogoUrl = safeLogoUrl(tenant?.logo_url);
 
@@ -174,7 +172,7 @@ export function DesktopSidebar() {
                             <p className="truncate text-xs text-muted-foreground">{user?.name}</p>
                         </div>
                     </div>
-                    {role === 'owner' && <InventoryAlertButton />}
+                            {user?.menu_permissions?.includes('catalog') && <InventoryAlertButton />}
                 </div>
             </div>
             <nav aria-label="Navigasi utama" className="flex flex-1 flex-col gap-1 p-3">

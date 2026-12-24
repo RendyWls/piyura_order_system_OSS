@@ -99,12 +99,12 @@ export function AppShell() {
                                 {tenant?.tagline ? (
                                     <p className="truncate text-xs text-muted-foreground">{tenant.tagline}</p>
                                 ) : (
-                                    <p className="text-xs capitalize text-muted-foreground">{user.role}</p>
+                                    <p className="text-xs text-muted-foreground">{user.role_name ?? user.role}</p>
                                 )}
                             </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
-                            {user.role === 'owner' && <InventoryAlertButton compact />}
+                            {user.menu_permissions?.includes('catalog') && <InventoryAlertButton compact />}
                             <Button
                                 type="button"
                                 variant="ghost"
