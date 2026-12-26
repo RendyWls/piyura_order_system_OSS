@@ -66,8 +66,8 @@ export function isTerminal(status: string): boolean {
  * are immutable transaction history: no editing, only status transitions
  * and payments. Keep in sync with OrderService::update()'s lock guard.
  */
-export function canEditOrder(status: string): boolean {
-    return status === 'draft' || status === 'pending';
+export function canEditOrder(status: string, isOwner = false): boolean {
+    return status === 'draft' || status === 'pending' || (isOwner && ['diproses', 'dikirim', 'selesai'].includes(status));
 }
 
 export function getPipelineIndex(status: string): number {

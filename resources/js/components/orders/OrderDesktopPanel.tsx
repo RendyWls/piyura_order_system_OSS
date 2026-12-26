@@ -29,6 +29,7 @@ interface OrderDesktopPanelProps {
     onSave: () => void;
     onSubmit: () => void;
     canSubmit: boolean;
+    editablePrice?: boolean;
     storedDeliveryFee?: number | string;
     storedDeliveryKm?: number | string | null;
 }
@@ -59,6 +60,7 @@ export function OrderDesktopPanel({
     onSave,
     onSubmit,
     canSubmit,
+    editablePrice,
     storedDeliveryFee,
     storedDeliveryKm,
 }: OrderDesktopPanelProps) {
@@ -97,6 +99,7 @@ export function OrderDesktopPanel({
                                 onSave={onSave}
                                 onSubmit={onSubmit}
                                 canSubmit={canSubmit}
+                                editablePrice={editablePrice}
                                 storedDeliveryFee={storedDeliveryFee}
                                 storedDeliveryKm={storedDeliveryKm}
                             />

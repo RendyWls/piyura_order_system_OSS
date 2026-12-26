@@ -190,7 +190,7 @@ export interface OrderFormData {
     delivery_method?: DeliveryMethod;
     delivery_distance_km?: string;
     delivery_fee_override?: string;
-    items: { product_unit_id: number | string; quantity: number; discount_type?: string; discount_value?: number }[];
+    items: { order_item_id?: number; product_unit_id: number | string; quantity: number; price_snapshot?: number; discount_type?: string; discount_value?: number }[];
     status?: string;
     version?: number;
 }

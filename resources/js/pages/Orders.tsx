@@ -227,11 +227,14 @@ export default function Orders() {
             delivery_distance_km: order.delivery_distance_km != null
                 ? String(order.delivery_distance_km)
                 : '',
+            delivery_fee_override: order.delivery_method === 'diantar' && order.delivery_fee != null ? String(order.delivery_fee) : undefined,
             order_date: order.order_date?.slice(0, 10) || todayISO(),
             notes: order.notes || '',
             items: order.items?.map((i) => ({
+                order_item_id: i.id,
                 product_unit_id: i.product_unit_id ?? i.product_unit?.id ?? '',
                 quantity: i.quantity,
+                price_snapshot: i.price_snapshot != null ? Number(i.price_snapshot) : undefined,
                 discount_type: i.discount_type,
                 discount_value: i.discount_value,
             })) || [
@@ -316,7 +319,7 @@ export default function Orders() {
     }
 
     async function openEdit(order: Order) {
-        if (!canEditOrder(order.status)) {
+        if (!canEditOrder(order.status, user?.role === 'owner')) {
             toast.error('Pesanan yang sudah diproses tidak bisa diubah lagi.');
             return;
         }
@@ -437,9 +440,7 @@ export default function Orders() {
     }
 
     function buildOrderPayload(nextStatus?: string) {
-        // Server ignores delivery money fields on non-draft updates; mirror
-        // that guard so payloads only carry them while still editable.
-        const deliveryEditable = !editing || editing.status === 'draft';
+        const deliveryEditable = !editing || editing.status === 'draft' || isOwner;
         const isDiantar = form.delivery_method === 'diantar';
         const distanceKm = form.delivery_distance_km != null && String(form.delivery_distance_km).trim() !== ''
             ? Number(form.delivery_distance_km)
@@ -467,8 +468,10 @@ export default function Orders() {
             items: form.items
                 .filter((item) => item.product_unit_id)
                 .map((item) => ({
+                    ...(item.order_item_id ? { order_item_id: item.order_item_id } : {}),
                     product_unit_id: Number(item.product_unit_id),
                     quantity: item.quantity,
+                    ...(editing && isOwner && item.price_snapshot != null ? { price_snapshot: item.price_snapshot } : {}),
                     ...(item.discount_type ? { discount_type: item.discount_type } : {}),
                     discount_value: item.discount_value ?? 0,
                 })),
@@ -773,7 +776,7 @@ export default function Orders() {
         }
         return form.items.reduce((sum, item) => {
             if (!item.product_unit_id) return sum;
-            const price = unitPrice.get(Number(item.product_unit_id)) ?? 0;
+            const price = item.price_snapshot ?? unitPrice.get(Number(item.product_unit_id)) ?? 0;
             const gross = price * item.quantity;
             const discount = item.discount_type === 'percent'
                 ? (gross * (item.discount_value ?? 0)) / 100
@@ -787,8 +790,13 @@ export default function Orders() {
         for (const unit of flattenProductUnits(products)) {
             map.set(unit.id, unit);
         }
+        for (const item of editing?.items ?? []) {
+            if (item.product_unit && !map.has(item.product_unit.id)) {
+                map.set(item.product_unit.id, { ...item.product_unit, product: item.product });
+            }
+        }
         return map;
-    }, [products]);
+    }, [products, editing]);
 
     const cartQuantities = useMemo(() => {
         const quantities: Record<number, number> = {};
@@ -1210,7 +1218,7 @@ export default function Orders() {
                                 onAdvance={(nextStatus) => advanceStatus(detail, nextStatus)}
                             />
                             <div className="flex gap-2">
-                                {detail && canEditOrder(detail.status) && (
+                                {detail && canEditOrder(detail.status, isOwner) && (
                                     <Button variant="outline" className="flex-1" onClick={() => openEdit(detail)}>Ubah</Button>
                                 )}
                                 {isPayableOrder(detail) && (
@@ -1250,6 +1258,7 @@ export default function Orders() {
                     onSave={() => { void save(); }}
                     onSubmit={submitAndSend}
                     canSubmit={hasValidItems(form.items)}
+                    editablePrice={!!editing && isOwner}
                     storedDeliveryFee={editing?.delivery_fee}
                     storedDeliveryKm={editing?.delivery_distance_km}
                 />
@@ -1297,7 +1306,7 @@ export default function Orders() {
                                         onAdvance={(nextStatus) => advanceStatus(detail, nextStatus)}
                                     />
                                     <div className="flex gap-2">
-                                        {detail && canEditOrder(detail.status) && (
+                                        {detail && canEditOrder(detail.status, isOwner) && (
                                             <Button variant="outline" className="flex-1" onClick={() => openEdit(detail)}>Ubah</Button>
                                         )}
                                         {isPayableOrder(detail) && (
@@ -1323,6 +1332,7 @@ export default function Orders() {
                                 onSave={() => { void save(); }}
                                 onSubmit={submitAndSend}
                                 canSubmit={hasValidItems(form.items)}
+                                editablePrice={!!editing && isOwner}
                                 storedDeliveryFee={editing?.delivery_fee}
                                 storedDeliveryKm={editing?.delivery_distance_km}
                             />

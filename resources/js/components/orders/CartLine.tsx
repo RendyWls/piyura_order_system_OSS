@@ -18,6 +18,9 @@ import type { ProductUnit } from '@/lib/types';
 interface CartLineProps {
     unit: ProductUnit;
     quantity: number;
+    price?: number;
+    editablePrice?: boolean;
+    onPriceChange?: (price: number) => void;
     discountType: string;
     discountValue: number;
     onQuantityChange: (quantity: number) => void;
@@ -28,6 +31,9 @@ interface CartLineProps {
 export function CartLine({
     unit,
     quantity,
+    price,
+    editablePrice,
+    onPriceChange,
     discountType,
     discountValue,
     onQuantityChange,
@@ -41,7 +47,8 @@ export function CartLine({
         onRemove();
     };
 
-    const gross = unit.harga_jual * quantity;
+    const unitPrice = price ?? unit.harga_jual;
+    const gross = unitPrice * quantity;
     const discount =
         discountType === 'percent' ? (gross * discountValue) / 100 : discountValue;
     const subtotal = Math.max(0, gross - discount);
@@ -91,8 +98,15 @@ export function CartLine({
                     </button>
                 </div>
                 <p className="text-xs tabular-nums text-muted-foreground">
-                    {formatCurrency(unit.harga_jual)} × {quantity}
+                    {formatCurrency(unitPrice)} × {quantity}
                 </p>
+                {editablePrice && (
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                        Harga jual
+                        <Input type="number" min={0} step="0.01" className="h-8 flex-1 tabular-nums"
+                            value={unitPrice} onChange={(e) => onPriceChange?.(Math.max(0, Number(e.target.value)))} />
+                    </label>
+                )}
                 <div className="flex items-center justify-between gap-2">
                     <QtyStepper value={quantity} onChange={onQuantityChange} />
                     <div className="flex items-center gap-2">

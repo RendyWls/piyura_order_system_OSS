@@ -43,6 +43,7 @@ interface CartReviewContentProps {
     onSave: () => void;
     onSubmit: () => void;
     canSubmit: boolean;
+    editablePrice?: boolean;
     /** Stored order fee, shown when editing a non-draft order (delivery locked). */
     storedDeliveryFee?: number | string;
     /** Stored order distance; mirrors the server's km fallback when the field is cleared. */
@@ -65,6 +66,7 @@ export function CartReviewContent({
     onSave,
     onSubmit,
     canSubmit,
+    editablePrice,
     storedDeliveryFee,
     storedDeliveryKm,
 }: CartReviewContentProps) {
@@ -92,7 +94,7 @@ export function CartReviewContent({
 
     // Delivery money fields lock on non-draft orders (server ignores them);
     // the address textarea stays editable at any status.
-    const deliveryLocked = form.status !== 'draft';
+    const deliveryLocked = form.status !== 'draft' && !editablePrice;
     const isDiantar = form.delivery_method === 'diantar';
     // Server falls back to the stored order km when the payload omits it.
     const effectiveKm = form.delivery_distance_km != null && String(form.delivery_distance_km).trim() !== ''
@@ -207,6 +209,9 @@ export function CartReviewContent({
                                         key={`${idx}-${item.product_unit_id}`}
                                         unit={unit}
                                         quantity={item.quantity}
+                                        price={item.price_snapshot}
+                                        editablePrice={editablePrice}
+                                        onPriceChange={(price) => onUpdateItem(idx, { price_snapshot: price })}
                                         discountType={item.discount_type ?? 'fixed'}
                                         discountValue={item.discount_value ?? 0}
                                         onQuantityChange={(quantity) => onUpdateItem(idx, { quantity })}

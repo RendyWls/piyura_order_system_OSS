@@ -186,11 +186,9 @@ class OrderService
                 throw new OrderVersionMismatchException;
             }
 
-            // Once processing has started (diproses and beyond, or cancelled)
-            // the order is an immutable transaction record: only status
-            // transitions — and payments via their own endpoint — may touch
-            // it. Any other field present in the payload is rejected.
+            // Owners may correct historical orders. Cancelled orders remain locked.
             if (! in_array($order->status, [OrderStatus::Draft, OrderStatus::Pending], true)
+                && (! $user->isOwner() || $order->status === OrderStatus::Cancelled)
                 && collect($data)->except(['version', 'status', 'reason'])->isNotEmpty()) {
                 throw new OrderLockedException(
                     "Order at status {$order->status->value} can no longer be edited; only status changes are allowed"
@@ -217,23 +215,22 @@ class OrderService
                 $order->order_date = $data['order_date'];
             }
 
-            if (! empty($data['items']) && $order->status === OrderStatus::Draft) {
-                $order->items()->delete();
-                $this->syncItems($order, $data['items']);
+            if (isset($data['items']) && ($user->isOwner() || in_array($order->status, [OrderStatus::Draft, OrderStatus::Pending], true))) {
+                $this->applyEditedItems($order, $data['items'], $user);
             }
 
-            if ($order->status === OrderStatus::Draft && $this->payloadHasDeliveryFields($data)) {
+            if (($order->status === OrderStatus::Draft || $user->isOwner()) && $this->payloadHasDeliveryFields($data)) {
                 $order->fill($this->resolveDeliveryAttributes($data, $order, $order->tenant_id));
             }
 
             if ($statusChanged) {
-                $this->transitionStatus($order, $newStatus, $user, $data['reason'] ?? null);
+                $this->transitionStatus($order, $newStatus, $user, $data['reason'] ?? null, $user->isOwner() && isset($data['items']));
             }
 
             $order->version = $order->version + 1;
             $order->save();
 
-            $this->recalculateTotals($order->fresh());
+            $this->recalculateTotals($order->fresh(), $order->status !== OrderStatus::Draft && ! ($statusChanged && $newStatus === OrderStatus::Pending));
 
             if (collect($data)->only(['customer_name', 'customer_phone', 'customer_address'])->isNotEmpty()) {
                 Customer::upsertFromOrder($order);
@@ -253,7 +250,7 @@ class OrderService
         return $updated;
     }
 
-    public function transitionStatus(Order $order, OrderStatus $target, User $user, ?string $reason = null): void
+    public function transitionStatus(Order $order, OrderStatus $target, User $user, ?string $reason = null, bool $preservePrices = false): void
     {
         if (! $order->status->canTransitionTo($target)) {
             throw new InvalidStatusTransitionException($order->status->value, $target->value);
@@ -263,7 +260,7 @@ class OrderService
 
         if ($target === OrderStatus::Pending && $from === OrderStatus::Draft) {
             $order->load(['items.productUnit.product', 'items.product.units']);
-            $this->finalizeSnapshots($order, $user);
+            $this->finalizeSnapshots($order, $user, $preservePrices);
             $this->decrementStock($order, $user);
         }
 
@@ -292,8 +289,118 @@ class OrderService
         self::bumpAggregatesVersion($order->tenant_id);
     }
 
-    private function syncItems(Order $order, array $items): void
+    private function applyEditedItems(Order $order, array $items, User $user): void
     {
+        $existing = $order->items()->with(['productUnit', 'batchAllocations'])->get()->keyBy('id');
+        $seen = [];
+        foreach ($items as $row) {
+            $id = $row['order_item_id'] ?? null;
+            if ($id !== null) {
+                if (isset($seen[$id]) || ! $existing->has($id)
+                    || (int) $existing->get($id)->product_unit_id !== (int) $row['product_unit_id']) {
+                    throw new OrderLockedException('Detail barang tidak cocok. Muat ulang pesanan.');
+                }
+                $seen[$id] = true;
+            }
+        }
+
+        if ($order->returns()->exists()) {
+            $unchanged = count($items) === $existing->count() && count($seen) === $existing->count();
+            foreach ($items as $row) {
+                $item = $existing->get($row['order_item_id'] ?? 0);
+                if (! $item || (int) $row['quantity'] !== (int) $item->quantity
+                    || ($user->isOwner() && isset($row['price_snapshot']) && $this->toCents($row['price_snapshot']) !== $this->toCents($item->price_snapshot))
+                    || ($row['discount_type'] ?? null) !== $item->discount_type
+                    || $this->toCents($row['discount_value'] ?? 0) !== $this->toCents($item->discount_value)) {
+                    $unchanged = false;
+                }
+            }
+            if (! $unchanged) {
+                throw new OrderLockedException('Detail barang tidak dapat diubah karena pesanan sudah memiliki retur.');
+            }
+            return;
+        }
+
+        $stockApplied = $order->status !== OrderStatus::Draft;
+        foreach ($existing as $id => $item) {
+            if (! isset($seen[$id])) {
+                if ($stockApplied) {
+                    $this->restoreEditedItemStock($order, $item, (int) $item->quantity, $user);
+                }
+                $item->batchAllocations()->delete();
+                $item->delete();
+            }
+        }
+
+        foreach ($items as $row) {
+            $item = $existing->get($row['order_item_id'] ?? 0);
+            if (! $item) {
+                $item = $this->syncItems($order, [$row], $user->isOwner())->first();
+                if ($stockApplied) {
+                    $this->consumeEditedItemStock($order, $item, (int) $item->quantity, $user);
+                }
+                continue;
+            }
+
+            $delta = (int) $row['quantity'] - (int) $item->quantity;
+            if ($stockApplied && $delta > 0) {
+                $this->consumeEditedItemStock($order, $item, $delta, $user);
+            } elseif ($stockApplied && $delta < 0) {
+                $this->restoreEditedItemStock($order, $item, -$delta, $user);
+            }
+            $price = $user->isOwner() && isset($row['price_snapshot'])
+                ? $this->toCents($row['price_snapshot']) : $this->toCents($item->price_snapshot);
+            $line = $price * (int) $row['quantity'];
+            $discount = $this->discountAmountCents($line, $row);
+            $item->update([
+                'quantity' => (int) $row['quantity'],
+                'price_snapshot' => $this->toAmount($price),
+                'discount_type' => $row['discount_type'] ?? null,
+                'discount_value' => $row['discount_value'] ?? 0,
+                'subtotal' => $this->toAmount($line - $discount),
+            ]);
+        }
+    }
+
+    private function consumeEditedItemStock(Order $order, OrderItem $item, int $quantity, User $user): void
+    {
+        $unit = $item->productUnit;
+        if (! $unit) {
+            throw new OrderLockedException('Satuan produk tidak ditemukan.');
+        }
+        $this->stockMovement->decrement($unit, $quantity, StockMovementType::Adjustment, $user, $order);
+        foreach ($this->batches->allocateFefo($unit, $quantity) as $allocation) {
+            $item->batchAllocations()->create([
+                'product_batch_id' => $allocation['batch']->id,
+                'quantity' => $allocation['quantity'],
+            ]);
+        }
+    }
+
+    private function restoreEditedItemStock(Order $order, OrderItem $item, int $quantity, User $user): void
+    {
+        $unit = $item->productUnit;
+        if (! $unit) {
+            throw new OrderLockedException('Satuan produk tidak ditemukan.');
+        }
+        $this->stockMovement->increment($unit, $quantity, StockMovementType::Adjustment, $user, 'Koreksi pesanan', $order);
+        $remaining = $quantity;
+        foreach ($item->batchAllocations()->orderByDesc('id')->get() as $allocation) {
+            $take = min($remaining, (int) $allocation->quantity);
+            if ($take <= 0) break;
+            $this->batches->restore([['batch' => $allocation->product_batch_id, 'quantity' => $take]]);
+            if ($take === (int) $allocation->quantity) {
+                $allocation->delete();
+            } else {
+                $allocation->update(['quantity' => (int) $allocation->quantity - $take]);
+            }
+            $remaining -= $take;
+        }
+    }
+
+    private function syncItems(Order $order, array $items, bool $allowPrice = false): \Illuminate\Support\Collection
+    {
+        $created = collect();
         $unitIds = collect($items)->pluck('product_unit_id')->unique()->values()->all();
         $units = TenantProductUnitGuard::manyForTenant($order->tenant_id, $unitIds);
 
@@ -307,12 +414,12 @@ class OrderService
             }
             $product = $unit->product;
             $qty = (int) $item['quantity'];
-            $priceCents = $this->toCents($unit->harga_jual);
+            $priceCents = $this->toCents($allowPrice && isset($item['price_snapshot']) ? $item['price_snapshot'] : $unit->harga_jual);
             $costCents = $this->toCents($unit->harga_beli);
             $lineSubtotalCents = $priceCents * $qty;
             $discountCents = $this->discountAmountCents($lineSubtotalCents, $item);
 
-            OrderItem::create([
+            $created->push(OrderItem::create([
                 'order_id' => $order->id,
                 'product_id' => $product->id,
                 'product_unit_id' => $unit->id,
@@ -324,8 +431,9 @@ class OrderService
                 'discount_type' => $item['discount_type'] ?? null,
                 'discount_value' => (float) ($item['discount_value'] ?? 0),
                 'subtotal' => $this->toAmount($lineSubtotalCents - $discountCents),
-            ]);
+            ]));
         }
+        return $created;
     }
 
     /**
@@ -380,7 +488,7 @@ class OrderService
         return min($valueCents, $lineSubtotalCents);
     }
 
-    private function finalizeSnapshots(Order $order, User $user): void
+    private function finalizeSnapshots(Order $order, User $user, bool $preservePrices = false): void
     {
         foreach ($order->items as $item) {
             $unit = $item->productUnit ?? $item->product?->defaultUnit();
@@ -390,12 +498,12 @@ class OrderService
 
             $oldPriceCents = $this->toCents($item->price_snapshot);
             $oldCostCents = $this->toCents($item->cost_snapshot);
-            $lineSubtotalCents = $this->toCents($unit->harga_jual) * (int) $item->quantity;
+            $newPriceCents = $this->toCents($preservePrices ? $item->price_snapshot : $unit->harga_jual);
+            $lineSubtotalCents = $newPriceCents * (int) $item->quantity;
             $discountCents = $this->discountAmountCents($lineSubtotalCents, [
                 'discount_type' => $item->discount_type,
                 'discount_value' => $item->discount_value,
             ]);
-            $newPriceCents = $this->toCents($unit->harga_jual);
             $newCostCents = $this->toCents($unit->harga_beli);
 
             $item->update([
@@ -548,7 +656,7 @@ class OrderService
         );
     }
 
-    public function recalculateTotals(Order $order): void
+    public function recalculateTotals(Order $order, bool $preserveTax = false): void
     {
         $order->load('items');
         $subtotalCents = $order->items->sum(
@@ -568,8 +676,8 @@ class OrderService
         // the after-discount base across all lines, rounded once (half-up)
         // here at the persistence boundary. The delivery fee is added
         // AFTER PPN — PPN never applies to ongkir.
-        $ppnEnabled = PpnSettings::enabled();
-        $ppnRate = PpnSettings::percentage();
+        $ppnEnabled = $preserveTax ? (float) $order->ppn_amount > 0 : PpnSettings::enabled();
+        $ppnRate = $preserveTax ? ($ppnEnabled ? $order->ppn_percentage : 0) : PpnSettings::percentage();
         $ppnCents = $ppnEnabled
             ? $this->percentOf($afterDiscountCents, $this->toCents($ppnRate))
             : 0;
