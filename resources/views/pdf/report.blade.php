@@ -115,6 +115,8 @@
         }
         .item-name { font-weight: bold; }
         .cell-bold { font-weight: bold; }
+        .payment-paid { color: #166534; font-size: 10px; font-weight: bold; margin-top: 4px; }
+        .payment-due { color: #991b1b; font-size: 10px; font-weight: bold; margin-top: 3px; }
         .cell-note {
             font-size: 8px;
             font-weight: normal;
@@ -843,8 +845,13 @@
                             @if ($hasDiscount)
                                 <div class="cell-note">Diskon {{ $formatIdr($order->discount_total) }}</div>
                             @endif
-                            @if ($remaining > 0)
-                                <div class="cell-note">Sisa {{ $formatIdr($remaining) }}</div>
+                            @if ((float) $order->total_paid > 0)
+                                <div class="payment-paid">{{ $remaining <= 0 ? 'Lunas' : 'Dibayar' }} {{ $formatIdr($order->total_paid) }}</div>
+                            @else
+                                <div class="payment-due">Belum bayar</div>
+                            @endif
+                            @if ((float) $order->total_paid > 0 && $remaining > 0)
+                                <div class="payment-due">Sisa {{ $formatIdr($remaining) }}</div>
                             @endif
                         </td>
                         <td>

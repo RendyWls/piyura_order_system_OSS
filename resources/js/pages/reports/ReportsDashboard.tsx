@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -27,7 +27,7 @@ import { Page } from '@/components/Page';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { DeltaChip, MONTH_LABELS, percentShare, ProductRankingList, StaffRankingList, StatusBreakdownList, TaxMonthsList } from '@/pages/reports/ReportMobileRows';
 import { BukuBonPanel } from '@/pages/reports/BukuBonPanel';
-import OrderDetailReport from '@/pages/reports/OrderDetailReport';
+import OrderDetailReport, { type OrderDetailReportHandle } from '@/pages/reports/OrderDetailReport';
 import type { ProductSort, ProductSortKey } from '@/pages/reports/ReportMobileRows';
 
 const ProfitTrendChart = lazy(() => import('@/pages/reports/ProfitTrendChart').then((m) => ({ default: m.ProfitTrendChart })));
@@ -80,6 +80,7 @@ export default function ReportsDashboard() {
     const [searchParams, setSearchParams] = useSearchParams();
     const [loading, setLoading] = useState(true);
     const [printing, setPrinting] = useState(false);
+    const detailReportRef = useRef<OrderDetailReportHandle>(null);
     const [daily, setDaily] = useState<DailyReport>({ total_orders: 0, total_revenue: 0 });
     const [dailyTrend, setDailyTrend] = useState<DailyTrendReport | null>(null);
     const [trendLoading, setTrendLoading] = useState(false);
@@ -108,6 +109,19 @@ export default function ReportsDashboard() {
         if (value === 'detail') next.set('tab', value);
         else next.delete('tab');
         setSearchParams(next, { replace: true });
+    }
+
+    async function printActiveReport(download: boolean) {
+        if (activeTab !== 'detail') {
+            await printReport(download);
+            return;
+        }
+        setPrinting(true);
+        try {
+            await detailReportRef.current?.print(download);
+        } finally {
+            setPrinting(false);
+        }
     }
 
     const staffSelectItems = useMemo(
@@ -316,22 +330,23 @@ export default function ReportsDashboard() {
 
     return (
         <Page>
-            {activeTab !== 'detail' ? <IosPageHeader
-                title="Laporan"
-                description="Ringkasan bisnis dan performa penjualan"
-                action={activeTab !== 'detail' ? <div className="flex flex-wrap gap-2">
-                        <Button size="sm" onClick={() => printReport(false)} disabled={printing}>
+            <IosPageHeader
+                title={activeTab === 'detail' ? 'Laporan Detail Pesanan' : 'Laporan'}
+                description={activeTab === 'detail' ? 'Rincian pesanan, tagihan, dan pembayaran' : 'Ringkasan bisnis dan performa penjualan'}
+                action={<div className="flex flex-wrap gap-2">
+                        <Button size="sm" onClick={() => void printActiveReport(false)} disabled={printing}>
                             {printing ? <Spinner data-icon="inline-start" /> : null}
                             Cetak
                         </Button>
-                        <Button size="sm" variant="outline" onClick={() => printReport(true)} disabled={printing}>
+                        <Button size="sm" variant="outline" onClick={() => void printActiveReport(true)} disabled={printing}>
                             {printing ? <Spinner data-icon="inline-start" /> : null}
                             Unduh PDF
                         </Button>
-                    </div> : null}
-            /> : null}
+                    </div>}
+            />
         <Tabs value={activeTab} onValueChange={changeTab} className="flex flex-col gap-4">
-            <TabsList variant="segment">
+            <div className="overflow-x-auto">
+            <TabsList variant="segment" className="w-max flex-nowrap md:w-full">
                 <TabsTrigger value="daily">Harian</TabsTrigger>
                 <TabsTrigger value="bon">Buku Bon</TabsTrigger>
                 <TabsTrigger value="staff">Staff</TabsTrigger>
@@ -340,6 +355,7 @@ export default function ReportsDashboard() {
                 <TabsTrigger value="pajak">Pajak</TabsTrigger>
                 <TabsTrigger value="detail">Detail Pesanan</TabsTrigger>
             </TabsList>
+            </div>
 
             <TabsContent value="daily" className="flex flex-col gap-4">
                 <div className="grid grid-cols-2 gap-3">
@@ -996,7 +1012,7 @@ export default function ReportsDashboard() {
                 ) : null}
             </TabsContent>
             <TabsContent value="detail" className="flex flex-col gap-4">
-                <OrderDetailReport />
+                <OrderDetailReport ref={detailReportRef} />
             </TabsContent>
         </Tabs>
         </Page>

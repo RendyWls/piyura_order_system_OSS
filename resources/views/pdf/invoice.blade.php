@@ -168,7 +168,7 @@
         }
         .totals-total-label { font-size: 11px; font-weight: bold; }
         .totals-total-value { font-size: 13px; font-weight: bold; text-align: right; }
-        .totals-paid-value { font-weight: bold; }
+        .totals-paid-value { font-weight: bold; color: #166534 !important; }
         .totals-due-value { font-weight: bold; color: #b91c1c; }
         .totals-change-value { font-weight: bold; color: #15803d; }
 
@@ -367,41 +367,52 @@
                     <td class="totals-total-label">Total Akhir</td>
                     <td class="totals-total-value">{{ $formatIdr($order->grand_total) }}</td>
                 </tr>
-                @php
-                    // Cash settlement with change: show the buyer's handed-over
-                    // money (tendered), not the credited amount, so "Tunai"
-                    // can't be confused with the total that should be paid.
-                    // Legacy payments recorded without tendered fall back to
-                    // their amount.
-                    $buyerMoney = (float) $order->payments->sum(
-                        fn ($p) => (float) $p->tendered > 0 ? (float) $p->tendered : (float) $p->amount,
-                    );
-                @endphp
-                @if ((float) $order->change_amount > 0)
+                @if ((float) $order->total_paid > 0)
                     <tr>
-                        <td>Tunai</td>
+                        <td class="totals-paid-value">{{ (float) $order->remaining_amount <= 0 ? 'Lunas' : 'Sudah dibayar' }}</td>
+                        <td class="totals-value totals-paid-value">{{ $formatIdr($order->total_paid) }}</td>
+                    </tr>
+                @else
+                    <tr><td>Belum bayar</td><td class="totals-value">—</td></tr>
+                @endif
+                @if ((float) $order->total_paid > 0 && (float) $order->remaining_amount > 0)
+                    <tr>
+                        <td class="totals-due-value">Sisa tagihan</td>
+                        <td class="totals-value totals-due-value">{{ $formatIdr($order->remaining_amount) }}</td>
+                    </tr>
+                @endif
+                @if ((float) $order->change_amount > 0)
+                    @php
+                        $buyerMoney = $order->payments->filter(fn ($p) => $p->metode?->value === 'cash')
+                            ->sum(fn ($p) => (float) ($p->tendered ?: $p->amount));
+                    @endphp
+                    <tr>
+                        <td>Tunai diterima</td>
                         <td class="totals-value totals-paid-value">{{ $formatIdr($buyerMoney) }}</td>
                     </tr>
                     <tr>
                         <td>Kembalian</td>
                         <td class="totals-value totals-change-value">{{ $formatIdr($order->change_amount) }}</td>
                     </tr>
-                @else
-                    <tr>
-                        <td>Dibayar</td>
-                        <td class="totals-value totals-paid-value">{{ $formatIdr($order->total_paid) }}</td>
-                    </tr>
-                    @if ((float) $order->remaining_amount > 0)
-                        <tr>
-                            <td>Sisa Tagihan</td>
-                            <td class="totals-value totals-due-value">{{ $formatIdr($order->remaining_amount) }}</td>
-                        </tr>
-                    @endif
                 @endif
             </table>
         </td>
     </tr>
 </table>
+
+@if ($order->payments->isNotEmpty())
+    <div class="payment-section">
+        <p class="section-lead">Riwayat pembayaran</p>
+        <table class="totals-table">
+            @foreach ($order->payments->sortBy('paid_at') as $payment)
+                <tr>
+                    <td>{{ $payment->paid_at?->format('d-m-Y') ?? '-' }} · {{ strtoupper($payment->metode?->value ?? '-') }}</td>
+                    <td class="totals-value">{{ $formatIdr($payment->amount) }}</td>
+                </tr>
+            @endforeach
+        </table>
+    </div>
+@endif
 
 @if ($showPayment)
     <div class="payment-section">

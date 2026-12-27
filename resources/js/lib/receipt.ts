@@ -229,20 +229,21 @@ export function buildReceiptFragment(
         parts.push(row('Ongkir', formatCurrency(deliveryFee)));
     }
     parts.push(row('Total', formatCurrency(grandTotal), true));
+    if (totalPaid > 0) {
+        parts.push(row(remaining <= 0 ? 'Lunas' : 'Sudah dibayar', formatCurrency(totalPaid), true));
+    } else {
+        parts.push(row('Status', 'Belum bayar', true));
+    }
+    if (totalPaid > 0 && remaining > 0) {
+        parts.push(row('Sisa tagihan', formatCurrency(remaining), true));
+    }
     if (cashChangePayment) {
         // Separator groups the cash settlement (buyer money + change) apart
         // from the amount that should be paid.
         parts.push(rule());
         parts.push(row('Tunai', formatCurrency(Number(cashChangePayment.tendered))));
-        if (remaining > 0) {
-            parts.push(row('Sisa', formatCurrency(remaining)));
-        }
         parts.push(row('Kembali', formatCurrency(changeAmount)));
     } else {
-        parts.push(row('Dibayar', formatCurrency(totalPaid)));
-        if (remaining > 0) {
-            parts.push(row('Sisa', formatCurrency(remaining)));
-        }
         if (changeAmount > 0) {
             parts.push(row('Kembali', formatCurrency(changeAmount)));
         }

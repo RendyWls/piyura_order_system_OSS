@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -15,11 +15,8 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Spinner } from '@/components/ui/spinner';
-import { IosPageHeader } from '@/components/ios/IosPageHeader';
 import { PaymentBadge } from '@/components/ios/PaymentBadge';
 import { StatusBadge } from '@/components/ios/StatusBadge';
-import { Page } from '@/components/Page';
 import { useApi } from '@/lib/ApiProvider';
 import { formatCurrency } from '@/lib/format';
 import { listAll } from '@/lib/listAll';
@@ -65,7 +62,11 @@ function buildQueryParams(filters: Filters, extra: Record<string, string> = {}):
     return params;
 }
 
-export default function OrderDetailReport() {
+export interface OrderDetailReportHandle {
+    print: (download: boolean) => Promise<void>;
+}
+
+const OrderDetailReport = forwardRef<OrderDetailReportHandle>(function OrderDetailReport(_props, ref) {
     const { api } = useApi();
     const [products, setProducts] = useState<Product[]>([]);
     const [draftFilters, setDraftFilters] = useState<Filters>(EMPTY_FILTERS);
@@ -80,7 +81,6 @@ export default function OrderDetailReport() {
     });
     const [pagination, setPagination] = useState({ current_page: 1, last_page: 1, total: 0, per_page: PER_PAGE });
     const [loading, setLoading] = useState(true);
-    const [exporting, setExporting] = useState(false);
 
     const productOptions = useMemo(
         () => [
@@ -148,7 +148,7 @@ export default function OrderDetailReport() {
     }
 
     async function handlePrintPdf(download: boolean) {
-        setExporting(true);
+        const preview = download ? null : window.open('about:blank', '_blank');
         try {
             const extra: Record<string, string> = { type: 'orders' };
             if (download) extra.download = '1';
@@ -164,39 +164,23 @@ export default function OrderDetailReport() {
                 a.download = `laporan-detail-pesanan-${suffix}.pdf`;
                 a.click();
             } else {
-                window.open(url, '_blank');
+                if (preview) preview.location.href = url;
             }
             setTimeout(() => URL.revokeObjectURL(url), 10000);
         } catch (err) {
+            preview?.close();
             toast.error(err instanceof Error ? err.message : 'Gagal mencetak laporan PDF');
-        } finally {
-            setExporting(false);
         }
     }
+
+    useImperativeHandle(ref, () => ({ print: handlePrintPdf }));
 
     const rangeStart = pagination.total === 0 ? 0 : (pagination.current_page - 1) * pagination.per_page + 1;
     const rangeEnd = Math.min(pagination.current_page * pagination.per_page, pagination.total);
 
     return (
-        <Page>
-            <IosPageHeader
-                title="Laporan Detail Pesanan"
-                description="Rincian lengkap pesanan, item yang dipesan, tagihan, dan status pembayaran"
-                action={
-                    <div className="flex flex-wrap gap-2">
-                        <Button size="sm" onClick={() => handlePrintPdf(false)} disabled={exporting || loading}>
-                            {exporting ? <Spinner data-icon="inline-start" /> : null}
-                            Cetak
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => handlePrintPdf(true)} disabled={exporting || loading}>
-                            {exporting ? <Spinner data-icon="inline-start" /> : null}
-                            Unduh PDF
-                        </Button>
-                    </div>
-                }
-            />
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Card>
                     <CardContent className="flex flex-col gap-1">
                         <p className="text-xs text-muted-foreground">Total Pesanan</p>
@@ -213,6 +197,12 @@ export default function OrderDetailReport() {
                     <CardContent className="flex flex-col gap-1">
                         <p className="text-xs text-muted-foreground">Total Omzet</p>
                         <p className="text-2xl font-bold tabular-nums">{formatCurrency(summary.total_revenue)}</p>
+                    </CardContent>
+                </Card>
+                <Card>
+                    <CardContent className="flex flex-col gap-1">
+                        <p className="text-xs text-muted-foreground">Sudah Dibayar</p>
+                        <p className="text-2xl font-bold tabular-nums">{formatCurrency(summary.total_paid)}</p>
                     </CardContent>
                 </Card>
             </div>
@@ -409,8 +399,15 @@ export default function OrderDetailReport() {
                                                         Diskon {formatCurrency(order.discount_total)}
                                                     </p>
                                                 )}
-                                                {hasRemaining && (
-                                                    <p className="text-xs text-destructive tabular-nums">
+                                                {Number(order.total_paid) > 0 ? (
+                                                    <p className="mt-1 font-bold text-emerald-800 dark:text-emerald-400 tabular-nums">
+                                                        {hasRemaining ? 'Dibayar' : 'Lunas'} {formatCurrency(order.total_paid)}
+                                                    </p>
+                                                ) : (
+                                                    <p className="mt-1 font-bold text-red-700 dark:text-red-400">Belum bayar</p>
+                                                )}
+                                                {Number(order.total_paid) > 0 && hasRemaining && (
+                                                    <p className="font-bold text-red-700 dark:text-red-400 tabular-nums">
                                                         Sisa {formatCurrency(Number(order.grand_total) - Number(order.total_paid))}
                                                     </p>
                                                 )}
@@ -482,6 +479,20 @@ export default function OrderDetailReport() {
                                             <span className="text-muted-foreground">Total Tagihan</span>
                                             <span className="font-bold tabular-nums">{formatCurrency(order.grand_total)}</span>
                                         </div>
+                                        {Number(order.total_paid) > 0 ? (
+                                            <div className="flex items-center justify-between text-sm">
+                                                <span className="font-semibold text-emerald-800 dark:text-emerald-400">{Number(order.grand_total) > Number(order.total_paid) ? 'Sudah dibayar' : 'Lunas'}</span>
+                                                <span className="font-bold text-emerald-800 dark:text-emerald-400 tabular-nums">{formatCurrency(order.total_paid)}</span>
+                                            </div>
+                                        ) : (
+                                            <p className="text-sm font-bold text-red-700 dark:text-red-400">Belum bayar</p>
+                                        )}
+                                        {Number(order.total_paid) > 0 && Number(order.grand_total) > Number(order.total_paid) && (
+                                            <div className="flex items-center justify-between text-sm">
+                                                <span className="font-semibold text-red-700 dark:text-red-400">Sisa tagihan</span>
+                                                <span className="font-bold text-red-700 dark:text-red-400 tabular-nums">{formatCurrency(Number(order.grand_total) - Number(order.total_paid))}</span>
+                                            </div>
+                                        )}
                                     </CardContent>
                                 </Card>
                             );
@@ -520,6 +531,8 @@ export default function OrderDetailReport() {
                     </div>
                 </>
             )}
-        </Page>
+        </div>
     );
-}
+});
+
+export default OrderDetailReport;
