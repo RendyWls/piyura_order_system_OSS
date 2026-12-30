@@ -6,22 +6,24 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ config('branding.app_name') }}</title>
     @php
+        $loginTenant = \App\Support\LoginTenant::resolve();
         $faviconPath = public_path('favicon.ico');
         $faviconV = is_file($faviconPath) ? substr((string) md5_file($faviconPath), 0, 10) : '0';
+        $iconVersion = $loginTenant?->iconVersion();
+        $brandIcon = $iconVersion ? route('branding.icon', ['slug' => $loginTenant->slug, 'size' => 32, 'variant' => 'any', 'v' => $iconVersion], false) : null;
+        $touchIcon = $iconVersion ? route('branding.icon', ['slug' => $loginTenant->slug, 'size' => 180, 'variant' => 'any', 'v' => $iconVersion], false) : null;
+        $manifestUrl = $loginTenant ? route('branding.manifest', ['slug' => $loginTenant->slug, 'v' => $iconVersion ?? '0'], false) : asset('manifest.json');
     @endphp
-    <link rel="icon" href="{{ asset('favicon.ico') }}?v={{ $faviconV }}" type="image/x-icon" sizes="any">
-    <link rel="shortcut icon" href="{{ asset('favicon.ico') }}?v={{ $faviconV }}" type="image/x-icon">
-    <link rel="manifest" href="{{ asset('manifest.json') }}">
-    <link rel="apple-touch-icon" href="{{ asset('icons/apple-touch-icon.png') }}">
+    <link id="app-favicon" rel="icon" href="{{ $brandIcon ?? asset('favicon.ico').'?v='.$faviconV }}" type="{{ $brandIcon ? 'image/png' : 'image/x-icon' }}" sizes="{{ $brandIcon ? '32x32' : 'any' }}">
+    <link id="app-shortcut-icon" rel="shortcut icon" href="{{ $brandIcon ?? asset('favicon.ico').'?v='.$faviconV }}">
+    <link id="app-manifest" rel="manifest" href="{{ $manifestUrl }}">
+    <link id="app-touch-icon" rel="apple-touch-icon" sizes="180x180" href="{{ $touchIcon ?? asset('icons/apple-touch-icon.png') }}">
     <meta name="theme-color" content="#212121">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="{{ config('branding.app_name') }}">
     @include('partials._apple-splash')
-    @php
-        $loginTenant = \App\Support\LoginTenant::resolve();
-    @endphp
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script nonce="{{ $cspNonce }}">

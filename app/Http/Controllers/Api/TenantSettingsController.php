@@ -83,14 +83,16 @@ class TenantSettingsController extends Controller
         }
 
         $ext = $allowed[$mime];
-        $path = "tenants/{$tenant->id}/logo.{$ext}";
-
-        if ($tenant->logo_path) {
-            Storage::disk('public')->delete($tenant->logo_path);
+        $filename = 'logo-'.substr(hash_file('sha256', $file->getRealPath()), 0, 16).".{$ext}";
+        $path = "tenants/{$tenant->id}/{$filename}";
+        $oldPath = $tenant->logo_path;
+        if (! $file->storeAs("tenants/{$tenant->id}", $filename, 'public')) {
+            return response()->json(['message' => 'Logo gagal disimpan.'], 500);
         }
-
-        $file->storeAs("tenants/{$tenant->id}", "logo.{$ext}", 'public');
         $tenant->update(['logo_path' => $path]);
+        if ($oldPath && $oldPath !== $path) {
+            Storage::disk('public')->delete($oldPath);
+        }
 
         return response()->json($tenant->fresh()->toBrandingArray());
     }

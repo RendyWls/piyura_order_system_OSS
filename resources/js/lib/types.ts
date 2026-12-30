@@ -26,6 +26,7 @@ export interface TenantBranding {
     phone?: string | null;
     email?: string | null;
     logo_url?: string | null;
+    icon_version?: string | null;
     invoice_footer_text?: string | null;
     theme_mode?: ThemeMode;
     theme_palette?: PaletteColor;

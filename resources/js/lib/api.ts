@@ -269,6 +269,7 @@ class ApiClient {
                 name: tenant.name,
                 tagline: tenant.tagline,
                 logo_url: tenant.logo_url,
+                icon_version: tenant.icon_version,
             })
         );
     }

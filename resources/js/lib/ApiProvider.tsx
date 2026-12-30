@@ -10,6 +10,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { applyTenantIcons, getLoginTenantBranding } from '@/lib/branding';
 import type { TenantBranding, User } from '@/lib/types';
 
 interface ApiContextValue {
@@ -94,6 +95,10 @@ export function ApiProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         void refreshUser();
     }, [refreshUser]);
+
+    useEffect(() => {
+        applyTenantIcons(tenant ?? getLoginTenantBranding());
+    }, [tenant]);
 
     useEffect(() => {
         const onUnauthorized = () => handleSessionExpired();

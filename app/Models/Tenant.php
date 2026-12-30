@@ -50,6 +50,11 @@ class Tenant extends Model
         return SafeUrl::sanitize(Storage::disk('public')->url($this->logo_path));
     }
 
+    public function iconVersion(): ?string
+    {
+        return $this->logo_path ? substr(hash('sha256', $this->logo_path), 0, 16) : null;
+    }
+
     public function toBrandingArray(): array
     {
         return [
@@ -61,6 +66,7 @@ class Tenant extends Model
             'phone' => $this->phone,
             'email' => $this->email,
             'logo_url' => $this->logo_url,
+            'icon_version' => $this->iconVersion(),
             'invoice_footer_text' => $this->invoice_footer_text,
             'theme_mode' => $this->theme_mode ?? 'system',
             'theme_palette' => $this->theme_palette ?? 'neutral',
@@ -74,6 +80,7 @@ class Tenant extends Model
             'name' => $this->name,
             'tagline' => $this->tagline,
             'logo_url' => $this->logo_url,
+            'icon_version' => $this->iconVersion(),
         ];
     }
 }

@@ -7,7 +7,25 @@ declare global {
     }
 }
 
-export type LoginTenantBranding = Pick<TenantBranding, 'slug' | 'name' | 'tagline' | 'logo_url'>;
+export type LoginTenantBranding = Pick<TenantBranding, 'slug' | 'name' | 'tagline' | 'logo_url' | 'icon_version'>;
+
+export function applyTenantIcons(tenant: LoginTenantBranding | null): void {
+    const version = tenant?.icon_version;
+    const base = tenant ? `/branding/${encodeURIComponent(tenant.slug)}` : null;
+    const icon = (size: number) => `${base}/icons/${size}/any.png?v=${encodeURIComponent(version ?? '')}`;
+    const favicon = document.getElementById('app-favicon') as HTMLLinkElement | null;
+    const shortcut = document.getElementById('app-shortcut-icon') as HTMLLinkElement | null;
+    const touch = document.getElementById('app-touch-icon') as HTMLLinkElement | null;
+    const manifest = document.getElementById('app-manifest') as HTMLLinkElement | null;
+    if (favicon) {
+        favicon.href = base && version ? icon(32) : '/favicon.ico';
+        favicon.type = base && version ? 'image/png' : 'image/x-icon';
+        favicon.sizes.value = base && version ? '32x32' : 'any';
+    }
+    if (shortcut) shortcut.href = base && version ? icon(32) : '/favicon.ico';
+    if (touch) touch.href = base && version ? icon(180) : '/icons/apple-touch-icon.png';
+    if (manifest) manifest.href = base ? `${base}/manifest.webmanifest?v=${encodeURIComponent(version ?? '0')}` : '/manifest.json';
+}
 
 /** Allow same-origin relative paths and HTTP(S) logo URLs only. */
 export function safeLogoUrl(url?: string | null): string | undefined {
